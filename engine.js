@@ -108,11 +108,16 @@ export async function openBook(buffer){
  if(!sheets.length)throw Error('No worksheets');
  return {entries,wb,sheets,blocked,warnings:[...new Set(warnings)]};
 }
-export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){
- if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index],[r,c]=coord(address);if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
+export function editMany(book,index,edits){
+ if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];
+ // Validate every destination and formula before touching the model.
+ let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
  if(formula){try{formulaEval(raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))throw Error('Only basic arithmetic, SUM, AVERAGE and same-sheet references supported')}}
- let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c);s.calc=calculate(s.cells);
+ return {address,raw,formula,r,c}});
+ for(let {address,raw,formula,r,c} of checked){let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c)}
+ s.calc=calculate(s.cells);
 }
+export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){editMany(book,index,[{address,raw,formula}])}
 function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){n=el('c',{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}return n}
 function setContent(n,raw,formula,computed){
  n.children=n.children.filter(x=>!x.name||!['f','v','is'].includes(local(x)));delete n.attrs.t;

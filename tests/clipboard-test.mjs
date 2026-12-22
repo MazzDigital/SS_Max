@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {createRequire} from 'node:module';globalThis.sax=createRequire(import.meta.url)('../vendor/sax.js');
+const E=await import('../engine.js'),C=await import('../clipboard.js');
+const book=await E.openBook(await fs.readFile(new URL('../fixtures/Sample.xlsx',import.meta.url)));let s=book.sheets[0],n=0;
+function eq(a,b,label){assert.deepEqual(a,b,label);console.log('PASS',label);n++}
+eq(C.bounds(3,3,[2,2],'cells',40,20),{r1:2,r2:3,c1:2,c2:3},'rectangular bounds');
+eq(C.bounds(1,5,[1,3],'columns',40,20),{r1:1,r2:40,c1:3,c2:5},'whole column selection');
+eq(C.bounds(3,1,[2,1],'rows',40,20),{r1:2,r2:3,c1:1,c2:20},'whole row selection');
+eq(C.parseTSV('a\tb\r\n1\t2\r\n'),[['a','b'],['1','2']],'Excel CRLF range');
+eq(C.parseTSV('"text\twith tab"\t"line\nbreak"\t"quote ""yes"""'),[['text\twith tab','line\nbreak','quote "yes"']],'quoted tabs, newlines and quotes');
+eq(C.parseTSV(C.selectionText(s,C.bounds(1,3,[1,3],'columns',40,20))).length,40,'single column preserves trailing empty rows');
+let data=C.selectionText(s,{r1:1,r2:40,c1:3,c2:4});eq(C.parseTSV(data).length,40,'two-column copy preserves full extent');
+eq(C.pasteValues(book,0,1,5,data,40,20),80,'paste two columns');
+eq(s.calc.get('E2'),s.calc.get('C2'),'column value transferred');
+eq(s.calc.get('F4'),s.calc.get('D4'),'formula pasted as displayed value');
+eq(s.cells.get('F4').formula,false,'values only, no formula injection');
+C.pasteValues(book,0,5,8,'=1+2\t00123\t',40,20);eq(s.cells.get('H5').raw,'=1+2','literal formula-looking clipboard text');eq(s.cells.get('H5').formula,false,'formula-looking text not executed');eq(s.cells.get('I5').raw,'00123','identifier kept');eq(s.cells.get('J5').raw,null,'trailing blank kept');
+let previous=s.changed.size;assert.throws(()=>C.pasteValues(book,0,40,20,'a\tb',40,20),/extent/);eq(s.changed.size,previous,'out-of-bounds paste no partial writes');
+assert.throws(()=>C.parseTSV('a\t'.repeat(30000)),/limit/);console.log('PASS oversized paste rejected');n++;
+assert.throws(()=>C.parseTSV('"unclosed'),/Unclosed/);console.log('PASS malformed TSV rejected');n++;
+let round=await E.openBook(E.exportBook(book));eq(round.sheets[0].calc.get('F4'),s.calc.get('D4'),'column paste XLSX roundtrip');
+const stress=await E.openBook(await fs.readFile(new URL('../fixtures/Stress.xlsx',import.meta.url)));let sh=stress.sheets[0];let z=C.selectionText(sh,{r1:1,r2:1501,c1:1,c2:2});eq(C.pasteValues(stress,0,1,18,z,1501,20),3002,'multi-thousand-cell batch paste');
+eq(sh.calc.get('R2'),sh.calc.get('A2'),'stress copied data');
+console.log(n,'clipboard assertions passed');

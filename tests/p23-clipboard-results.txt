@@ -1,0 +1,22 @@
+PASS rectangular bounds
+PASS whole column selection
+PASS whole row selection
+PASS Excel CRLF range
+PASS quoted tabs, newlines and quotes
+PASS single column preserves trailing empty rows
+PASS two-column copy preserves full extent
+PASS paste two columns
+PASS column value transferred
+PASS formula pasted as displayed value
+PASS values only, no formula injection
+PASS literal formula-looking clipboard text
+PASS formula-looking text not executed
+PASS identifier kept
+PASS trailing blank kept
+PASS out-of-bounds paste no partial writes
+PASS oversized paste rejected
+PASS malformed TSV rejected
+PASS column paste XLSX roundtrip
+PASS multi-thousand-cell batch paste
+PASS stress copied data
+21 clipboard assertions passed

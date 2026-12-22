@@ -1,0 +1,42 @@
+import {colName,inputValue,editMany} from './engine.js';
+export const MAX_CELLS=30000,MAX_CHARS=2000000;
+export function bounds(r,c,anchor,mode,maxR,maxC){
+ return {r1:mode==='columns'||mode==='all'?1:Math.min(r,anchor[0]),r2:mode==='columns'||mode==='all'?maxR:Math.max(r,anchor[0]),c1:mode==='rows'||mode==='all'?1:Math.min(c,anchor[1]),c2:mode==='rows'||mode==='all'?maxC:Math.max(c,anchor[1])};
+}
+export function selectionText(sheet,b){
+ let count=(b.r2-b.r1+1)*(b.c2-b.c1+1);
+ if(count>MAX_CELLS)throw Error('Selection exceeds the 30,000-cell prototype limit.');
+ let rows=[],size=0;
+ for(let r=b.r1;r<=b.r2;r++){let row=[];for(let c=b.c1;c<=b.c2;c++){
+  let v=sheet.calc.get(colName(c)+r),s=v==null?'':String(v);
+  if(/[\t\r\n"]/.test(s))s='"'+s.replace(/"/g,'""')+'"';
+  size+=s.length+1;if(size>MAX_CHARS)throw Error('Selection exceeds the clipboard text limit.');
+  row.push(s);
+ }rows.push(row.length===1&&row[0]===''?'""':row.join('\t'))}
+ return rows.join('\n');
+}
+export function parseTSV(text){
+ if(typeof text!=='string'||text.length>MAX_CHARS)throw Error('Clipboard text is too large.');
+ let rows=[],row=[],value='',quoted=false,closed=false,count=0;
+ function cell(){row.push(value);value='';closed=false;if(++count>MAX_CELLS)throw Error('Paste exceeds the 30,000-cell prototype limit.')}
+ function line(){cell();rows.push(row);row=[]}
+ for(let i=0;i<text.length;i++){
+  let ch=text[i];if(quoted){if(ch==='"'){if(text[i+1]==='"'){value+='"';i++}else {quoted=false;closed=true}}else value+=ch;continue}
+  if(ch==='"'&&!value&&!closed){quoted=true;continue}
+  if(ch==='\t'){cell();continue}
+  if(ch==='\r'||ch==='\n'){if(ch==='\r'&&text[i+1]==='\n')i++;line();continue}
+  if(closed)throw Error('Invalid quoted clipboard field.');
+  value+=ch;
+ }
+ if(quoted)throw Error('Unclosed quoted clipboard field.');
+ if(row.length||value||closed||!rows.length){line()}
+ return rows;
+}
+export function pasteValues(book,tab,r,c,text,maxR,maxC){
+ let rows=parseTSV(text);
+ if(r+rows.length-1>maxR||rows.some(row=>c+row.length-1>maxC))throw Error('Paste exceeds prototype worksheet extent. No changes made.');
+ let edits=[];for(let i=0;i<rows.length;i++)for(let j=0;j<rows[i].length;j++){
+  let raw=rows[i][j];edits.push({address:colName(c+j)+(r+i),raw:raw.startsWith('=')||raw.startsWith("'")?raw:inputValue(raw),formula:false});
+ }
+ editMany(book,tab,edits);return edits.length;
+}
