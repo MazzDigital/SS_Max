@@ -1,0 +1,5 @@
+PASS unqualified part blocks export
+PASS external relationship blocked without resolution
+PASS DTD/entity rejected
+PASS corrupt archive rejected
+PASS malformed archive and traversal name rejected

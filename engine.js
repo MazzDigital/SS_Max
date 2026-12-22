@@ -1,0 +1,132 @@
+// Feasibility spike, no network APIs. Classic sax.js must be loaded first.
+const te=new TextEncoder(), td=new TextDecoder('utf-8',{fatal:true});
+const u16=(v,o)=>v.getUint16(o,true),u32=(v,o)=>v.getUint32(o,true);
+const crcTable=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=(i&1)?0xedb88320^(i>>>1):i>>>1;return i});
+export function crc32(a){let c=0xffffffff;for(const x of a)c=crcTable[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+const MAX=64*1024*1024, ENTRY=32*1024*1024;
+function safeName(n){return n&& !n.startsWith('/')&&!n.includes('\\')&&!n.split('/').some(x=>x==='..'||x==='.')&&!/[\x00-\x1f]/.test(n)}
+export async function unzip(input){
+ const a=new Uint8Array(input),v=new DataView(a.buffer,a.byteOffset,a.byteLength);if(a.length>MAX||a.length<22)throw Error('Unsupported ZIP size');
+ let e=a.length-22;while(e>=Math.max(0,a.length-65557)&&(u32(v,e)!==0x06054b50||e+22+u16(v,e+20)!==a.length))e--;
+ if(e<Math.max(0,a.length-65557)||u16(v,e+4)||u16(v,e+6)||u16(v,e+8)!==u16(v,e+10))throw Error('ZIP directory missing or multipart');
+ let p=u32(v,e+16), end=p+u32(v,e+12), count=u16(v,e+10),sum=0;
+ if(count>1000||end!==e)throw Error('ZIP directory out of bounds');
+ const m=new Map();
+ for(let i=0;i<count;i++){
+  if(p+46>end||u32(v,p)!==0x02014b50)throw Error('Invalid ZIP directory');
+  let flag=u16(v,p+8),method=u16(v,p+10),crc=u32(v,p+16),compressed=u32(v,p+20),size=u32(v,p+24),nl=u16(v,p+28),xl=u16(v,p+30),cl=u16(v,p+32),off=u32(v,p+42);
+  if(p+46+nl+xl+cl>end||off+30>u32(v,e+16)||size>ENTRY||(sum+=size)>MAX||flag&1||![0,8].includes(method))throw Error('Unsupported/encrypted or oversized ZIP entry');
+  let name=td.decode(a.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+  if(!safeName(name)||m.has(name)||u32(v,off)!==0x04034b50||u16(v,off+8)!==method)throw Error('Unsafe ZIP entry');
+  let localNameLength=u16(v,off+26),start=off+30+localNameLength+u16(v,off+28);
+  if(start+compressed>u32(v,e+16)||td.decode(a.subarray(off+30,off+30+localNameLength))!==name)throw Error('Invalid ZIP entry bounds');
+  let bytes=a.subarray(start,start+compressed);
+  if(method===8){
+   if(typeof DecompressionStream==='undefined')throw Error('This browser lacks local ZIP decompression');
+   let reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),parts=[],length=0;
+   try{while(true){let {done,value}=await reader.read();if(done)break;length+=value.length;if(length>size||length>ENTRY)throw Error('ZIP expansion limit');parts.push(value)}}finally{await reader.cancel().catch(()=>{})}
+   bytes=new Uint8Array(length);let q=0;for(let part of parts){bytes.set(part,q);q+=part.length}
+  }
+  if(bytes.length!==size||crc32(bytes)!==crc)throw Error('ZIP integrity check failed');m.set(name,bytes);
+ }
+ if(p!==end)throw Error('Unexpected directory data');return m;
+}
+export function zipStored(entries){
+ let locals=[],centrals=[],offset=0,cdSize=0;
+ for(const [name,bytes] of entries){
+  if(!safeName(name)||bytes.length>ENTRY)throw Error('Output limit');let n=te.encode(name),crc=crc32(bytes),l=new Uint8Array(30+n.length),c=new Uint8Array(46+n.length),lv=new DataView(l.buffer),cv=new DataView(c.buffer);
+  lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x800,true);lv.setUint32(14,crc,true);lv.setUint32(18,bytes.length,true);lv.setUint32(22,bytes.length,true);lv.setUint16(26,n.length,true);l.set(n,30);
+  cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x800,true);cv.setUint32(16,crc,true);cv.setUint32(20,bytes.length,true);cv.setUint32(24,bytes.length,true);cv.setUint16(28,n.length,true);cv.setUint32(42,offset,true);c.set(n,46);
+  locals.push(l,bytes);centrals.push(c);offset+=l.length+bytes.length;cdSize+=c.length;
+ }
+ if(offset+cdSize>MAX||entries.size>1000)throw Error('Output exceeds prototype limit');
+ let e=new Uint8Array(22),v=new DataView(e.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,entries.size,true);v.setUint16(10,entries.size,true);v.setUint32(12,cdSize,true);v.setUint32(16,offset,true);
+ let out=new Uint8Array(offset+cdSize+22),p=0;for(const b of [...locals,...centrals,e]){out.set(b,p);p+=b.length}return out;
+}
+const local=n=>n?.name?.split(':').at(-1),kids=(n,k)=>n?.children?.filter(x=>x.name&&local(x)===k)||[],one=(n,k)=>kids(n,k)[0],txt=n=>n?.children?.map(x=>x.text??(x.name?txt(x):'')).join('')||'';
+const el=(name,attrs={},children=[])=>({name,attrs,children});const es=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function parse(bytes){
+ let str=td.decode(bytes);if(/<!\s*(?:DOCTYPE|ENTITY)/i.test(str))throw Error('Unsafe XML declaration');
+ let root={children:[]},stack=[root],count=0,p=globalThis.sax.parser(true,{trim:false,normalize:false,lowercase:false});
+ p.onopentag=t=>{if(stack.length>64||++count>2000000)throw Error('XML complexity limit');let n=el(t.name,t.attributes,[]);stack.at(-1).children.push(n);stack.push(n)};
+ p.onclosetag=()=>stack.pop();p.ontext=t=>stack.at(-1).children.push({text:t});p.oncdata=t=>stack.at(-1).children.push({text:t});p.oncomment=t=>stack.at(-1).children.push({comment:t});p.onprocessinginstruction=t=>{if(t.name!=='xml')throw Error('Unsupported XML processing instruction')};p.onerror=e=>{throw e};p.write(str).close();
+ return root.children.find(x=>x.name);
+}
+function xml(n){if(n.name){let a=Object.entries(n.attrs||{}).map(([k,v])=>' '+k+'="'+es(v)+'"').join('');return '<'+n.name+a+(n.children.length?'>'+n.children.map(xml).join('')+'</'+n.name+'>':'/>')}if(n.comment!==undefined)return '<!--'+n.comment+'-->';return es(n.text||'')}
+const encode=n=>te.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+xml(n));
+export function colName(n){let s='';while(n){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s}
+export function coord(a){let m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(a);if(!m)throw Error('Invalid address');let c=0;for(let x of m[1])c=c*26+x.charCodeAt(0)-64;let r=+m[2];if(c>16384||r>1048576)throw Error('Address out of bounds');return [r,c]}
+const normalize=a=>a.replaceAll('$','').toUpperCase();
+export function valueOf(raw){if(raw===null||raw===undefined||raw==='')return null;if(typeof raw==='number')return raw;if(typeof raw==='string'&&raw[0]==='=')return raw;return raw}
+export function inputValue(s){if(s==='')return null;if(s[0]==='=')return s;if(s[0]==="'")return s.slice(1);if(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)&&Number.isFinite(+s)&&!/^0\d/.test(s))return +s;return s}
+const ERR=/^#(?:DIV\/0!|VALUE!|REF!|CYCLE!|NAME\?|NUM!|ERROR!)$/;
+function tokens(formula){let src=formula.slice(1),out=[];while(src.length){let m=/^\s+/.exec(src);if(m){src=src.slice(m[0].length);continue}
+ m=/^(?:\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z]+|[+\-*/():,])/.exec(src);if(!m)throw Error('#NAME?');out.push(m[0]);src=src.slice(m[0].length);if(out.length>2048)throw Error('#NUM!')}return out}
+function scalar(x){if(Array.isArray(x))throw Error('#VALUE!');if(x===null)return 0;if(typeof x==='number'&&Number.isFinite(x))return x;if(typeof x==='string'&&ERR.test(x))throw Error(x);throw Error('#VALUE!')}
+export function formulaEval(f,get){
+ let ts=tokens(f),p=0, depth=0;if(ts.some(t=>/^[A-Za-z]+$/.test(t)&&!['SUM','AVERAGE'].includes(t.toUpperCase())))throw Error('#NAME?');
+ function expr(){let x=term();while(['+','-'].includes(ts[p])){let op=ts[p++],y=term();x=op==='+'?scalar(x)+scalar(y):scalar(x)-scalar(y)}return x}
+ function term(){let x=atom();while(['*','/'].includes(ts[p])){let op=ts[p++],y=scalar(atom());x=scalar(x);if(op==='/'&&y===0)throw Error('#DIV/0!');x=op==='*'?x*y:x/y}return x}
+ function atom(){if(++depth>64)throw Error('#NUM!');try{let t=ts[p++];if(!t)throw Error('#ERROR!');
+ if(t==='+'||t==='-')return (t==='-'?-1:1)*scalar(atom());
+ if(t==='('){let n=expr();if(ts[p++]!==')')throw Error('#ERROR!');return n}
+ if(/^\$?[a-z]{1,3}\$?[1-9]\d*$/i.test(t)){let a=normalize(t);coord(a);if(ts[p]!==':')return get(a);p++;let b=normalize(ts[p++]||''),[r1,c1]=coord(a),[r2,c2]=coord(b);if((Math.abs(r2-r1)+1)*(Math.abs(c2-c1)+1)>300000)throw Error('#NUM!');let vals=[];for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++)vals.push(get(colName(c)+r));return vals}
+ if(/^[A-Za-z]+$/.test(t)){let fn=t.toUpperCase();if(!['SUM','AVERAGE'].includes(fn)||ts[p++]!=='(')throw Error('#NAME?');let args=[];if(ts[p]!==')'){while(true){let a=expr();args.push(...(Array.isArray(a)?a:[a]));if(ts[p]!==',')break;p++}}if(ts[p++]!==')')throw Error('#ERROR!');for(let a of args)if(typeof a==='string'&&ERR.test(a))throw Error(a);let ns=args.filter(a=>typeof a==='number'),sum=ns.reduce((a,b)=>a+b,0);if(fn==='AVERAGE'&&!ns.length)throw Error('#DIV/0!');return fn==='SUM'?sum:sum/ns.length}
+ if(/^\d|^\./.test(t)&&Number.isFinite(+t))return +t;throw Error('#NAME?')
+ }finally{depth--}}
+ let x=scalar(expr());if(p!==ts.length)throw Error('#ERROR!');if(!Number.isFinite(x))throw Error('#NUM!');return x;
+}
+export function calculate(cells){
+ let cache=new Map(),vis=new Set();
+ function get(a){if(cache.has(a))return cache.get(a);let raw=cells.get(a)?.raw??null;if(typeof raw!=='string'||raw[0]!=='='||cells.get(a)?.formula===false)return raw;if(vis.has(a))return '#CYCLE!';if(vis.size>=128)return '#NUM!';vis.add(a);let n;try{n=formulaEval(raw,get)}catch(e){n=ERR.test(e.message)?e.message:'#ERROR!'}vis.delete(a);cache.set(a,n);return n}
+ for(let [a,c] of cells)if(c.formula)get(a);return {get,cache};
+}
+function readCell(n,shared){let type=n.attrs.t||'n',v=one(n,'v'),f=one(n,'f');if(f)return {raw:'='+txt(f),formula:true,node:n};let x=txt(v);let raw=null;if(type==='s'){raw=shared[+x]??''}else if(type==='inlineStr'){raw=kids(one(n,'is'),'t').map(txt).join('')||kids(one(n,'is'),'r').map(r=>txt(one(r,'t'))).join('')}else if(type==='str'||type==='e'||type==='d')raw=x;else if(type==='b')raw=x==='1'?true:false;else if(x!=='')raw=Number(x);return {raw,formula:false,node:n}}
+function pathTarget(target){let p=target.startsWith('/')?target.slice(1):'xl/'+target;if(!safeName(p))throw Error('Unsafe worksheet path');return p}
+export async function openBook(buffer){
+ let entries=await unzip(buffer), warnings=[], blocked=false;
+ const fail=s=>{warnings.push(s);blocked=true}, get=p=>{if(!entries.has(p))throw Error('Missing workbook component '+p);return parse(entries.get(p))};
+ for(const p of entries.keys())if(!/^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml|theme\/theme\d+\.xml|worksheets\/sheet\d+\.xml))$/.test(p))fail('Unqualified package part: '+p.replace(/\d+/g,'#'));
+ for(const p of entries.keys())if(/(?:externalLinks\/|vbaProject|activeX\/|embeddings\/|pivotTables\/|pivotCache\/|connections\.xml|queryTables\/|drawings\/|tables\/|threadedComments\/|\/comments\d*\.xml|customXml\/|_xmlsignatures\/)/i.test(p))fail('Unsupported workbook object: '+p.replace(/\d+/g,'#'));
+ for(const [p,b] of entries)if(/\.rels$/i.test(p)){let r=parse(b);if(kids(r,'Relationship').some(n=>n.attrs.TargetMode==='External'))fail('External relationship detected; never resolved.')}
+ let types=get('[Content_Types].xml');if(types.children.some(n=>n.attrs&&/(macroEnabled|vbaProject|activeX|oleObject)/i.test(n.attrs.ContentType||'')))fail('Macro or embedded-object content type.');
+ let wb=get('xl/workbook.xml'),rels=get('xl/_rels/workbook.xml.rels'),rel=new Map(kids(rels,'Relationship').map(n=>[n.attrs.Id,n.attrs.Target]));
+ if(one(wb,'externalReferences'))fail('External workbook references present.');
+ if(kids(one(wb,'definedNames'),'definedName').some(n=>/\[\d+\]|#REF!/.test(txt(n))))fail('External or broken defined names present.');
+ let shared=entries.has('xl/sharedStrings.xml')?kids(get('xl/sharedStrings.xml'),'si').map(n=>kids(n,'t').map(txt).join('')||kids(n,'r').map(r=>txt(one(r,'t'))).join('')):[];
+ let sheets=[];
+ for(const sh of kids(one(wb,'sheets'),'sheet')){
+  let name=sh.attrs.name,p=pathTarget(rel.get(sh.attrs['r:id'])||''),root=get(p),data=one(root,'sheetData');if(!data)throw Error('Not a worksheet');
+  let cells=new Map(),rowMap=new Map(),maxR=1,maxC=1;if(one(root,'sheetProtection')||one(root,'mergeCells')||one(root,'conditionalFormatting')||one(root,'dataValidations'))fail('Protected, merged, conditional or validated worksheet features detected.');
+  for(const row of kids(data,'row')){let rn=+row.attrs.r;if(!rn)throw Error('Unsupported row position');rowMap.set(rn,row);maxR=Math.max(maxR,rn);
+   for(const n of kids(row,'c')){let a=n.attrs.r,[r,c]=coord(a);maxR=Math.max(maxR,r);maxC=Math.max(maxC,c);let cell=readCell(n,shared);cells.set(a,cell);
+    if(cell.formula){let f=one(n,'f');if(Object.keys(f.attrs||{}).length||!txt(f))fail('Shared/array/special formula present.');try{formulaEval(cell.raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))fail('Formula outside prototype subset.')}}}
+  }
+  let dim=one(root,'dimension');if(dim?.attrs.ref){try{let [r,c]=coord(dim.attrs.ref.split(':').at(-1));maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}catch{}}
+  sheets.push({name,p,root,data,cells,rowMap,maxR,maxC,changed:new Map(),calc:calculate(cells)});
+ }
+ if(!sheets.length)throw Error('No worksheets');
+ return {entries,wb,sheets,blocked,warnings:[...new Set(warnings)]};
+}
+export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){
+ if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index],[r,c]=coord(address);if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
+ if(formula){try{formulaEval(raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))throw Error('Only basic arithmetic, SUM, AVERAGE and same-sheet references supported')}}
+ let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c);s.calc=calculate(s.cells);
+}
+function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){n=el('c',{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}return n}
+function setContent(n,raw,formula,computed){
+ n.children=n.children.filter(x=>!x.name||!['f','v','is'].includes(local(x)));delete n.attrs.t;
+ const put=(name,t)=>n.children.unshift(el(name,{},[{text:String(t)}]));
+ if(formula){if(typeof computed==='string'){n.attrs.t='e';put('v',computed==='#CYCLE!'||computed==='#ERROR!'?'#VALUE!':computed)}else put('v',computed);put('f',raw.slice(1))}
+ else if(raw===null||raw===''){}else if(typeof raw==='number')put('v',raw);else if(typeof raw==='boolean'){n.attrs.t='b';put('v',raw?1:0)}else {n.attrs.t='inlineStr';n.children.unshift(el('is',{},[el('t',{'xml:space':'preserve'},[{text:raw}])]))}
+}
+export function exportBook(book){
+ if(book.blocked)throw Error('Export blocked for unsupported workbook');let out=new Map(book.entries), changed=book.sheets.some(s=>s.changed.size);
+ if(changed){
+  for(let s of book.sheets)if(s.changed.size){for(let [a,c] of s.cells)if(s.changed.has(a)||c.formula)setContent(ensureNode(s,a),c.raw,c.formula,s.calc.get(a));let dim=one(s.root,'dimension');if(dim)dim.attrs.ref='A1:'+colName(s.maxC)+s.maxR;out.set(s.p,encode(s.root))}
+  // A stale calculation chain cannot be used after formula changes: remove its relationship, part and content type.
+  if(out.has('xl/calcChain.xml')){out.delete('xl/calcChain.xml');for(let p of ['xl/_rels/workbook.xml.rels','[Content_Types].xml']){let n=parse(out.get(p));n.children=n.children.filter(x=>!x.name||!(/calcChain/i.test(x.attrs?.Type||'')||/calcChain/i.test(x.attrs?.PartName||'')));out.set(p,encode(n))}}
+  let calc=one(book.wb,'calcPr');if(calc){calc.attrs.fullCalcOnLoad='1';calc.attrs.forceFullCalc='1';calc.attrs.calcMode='auto';out.set('xl/workbook.xml',encode(book.wb))}
+ }
+ return zipStored(out);
+}

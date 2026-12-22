@@ -1,0 +1,28 @@
+PASS =2+3*4
+PASS =(2+3)*4
+PASS =9-4
+PASS =8/2
+PASS =SUM(10,20,0)
+PASS =AVERAGE(10,20,0)
+PASS synthetic import editable
+PASS sheet names
+PASS budget total
+PASS finance total
+PASS dependent recalculation
+PASS text arithmetic error
+PASS cycle visible
+PASS divide by zero visible
+PASS text identifier preserved
+PASS new formula roundtrip
+PASS edited total roundtrip
+PASS styles part exact
+PASS untouched sheet part exact
+PASS blank workbook
+PASS blank edit/export
+PASS stress 10 tabs
+PASS stress 15,000 rows
+PASS stress 1,000 formulas
+Stress import desktop Node ms: 913
+Stress edit + export desktop Node ms: 125
+PASS stress formula after export
+25 assertions passed

@@ -1,0 +1,2 @@
+PASS independent openpyxl synthetic validation: formula strings, caches, text identifier, style IDs, dimensions, dates, untouched values.
+PASS independent openpyxl derivative validation: original formula strings, values and cell style IDs preserved (except intended edit); recalculated cache 42.
