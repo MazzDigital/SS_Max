@@ -1,14 +1,14 @@
-# SS_Max — Phase 2 feasibility prototype (P2.3a)
+# SS_Max — Phase 2 feasibility prototype (P2.3b)
 December 22, 2026. NOT a production app. Use synthetic test workbooks only.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8769/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8770/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
 ## GitHub Pages update (only after local testing)
-Use existing MazzDigital/SS_Max repository. Upload the extracted P2.3a contents to the same root; replace existing filenames and add clipboard.js. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.3a version and cache status. If P2.2 persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+Use existing MazzDigital/SS_Max repository. Upload the extracted P2.3b contents to the same root; replace existing filenames and add the new export test files. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.3b version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -23,9 +23,13 @@ Node 24+, Python 3 + openpyxl:
 node tests/clipboard-test.mjs
 node tests/engine-test.mjs
 node tests/negative-test.mjs
+node tests/export-ui-test.mjs
 python3 tests/verify_export.py
 ```
 Remove generated roundtrip.xlsx after testing. The included Stress.xlsx is synthetic (10 tabs, 15,000 transaction rows total). Browser and actual target-device testing remain separate. See TEST_RECORD.md and test results. D01-D04 locked; P2.3 is a feasibility spike, not production qualification.
 
-## P2.3a UI correction
+## Earlier P2.3a UI correction
 P2.3a retains the P2.3 workbook and clipboard engine unchanged. Export choices appear immediately in the sticky header; the Export XLSX button is highlighted while open, and status text reports initiation, cancellation or failure. Clipboard fallback panel now appears above the grid; Copy/Paste buttons indicate an open panel. See TEST_RECORD.md for owner-reported Mac results. This is a narrow UI retest before GitHub update.
+
+## P2.3b export correction
+The export menu now has an editable file name (default timestamped, .xlsx suffix added or normalized). Both download and share use that name. Web Share receives one File and no separate title/text. iPadOS controls the destination sheet and may rename conflicting files. Verify the named file exists; a share return does not prove a file was saved. Retest on Mac first and on the iPad after GitHub deployment. No change to workbook or clipboard engine or IndexedDB schema.

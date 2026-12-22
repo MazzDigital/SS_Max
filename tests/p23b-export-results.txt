@@ -1,0 +1,1 @@
+PASS filename validation, default name, file-only Web Share payload, download naming, invalid-name rejection and share-cancel feedback (mocked APIs).

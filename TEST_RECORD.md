@@ -24,3 +24,14 @@
 
 ## P2.3a UI correction — Mac regression observations
 Bill reported P2.3 Mac direct cell edit, Return/Tab, Cancel edit, single-cell and entire-column keyboard paste, adjacent multi-column selection/copy, save/refresh persistence all passed. Export panel originally appeared below the grid without changing the button state. Download succeeded; Excel opened from File > Open, preserved copied columns, and C2=400 recalculated D4=1600. P2.3a moves panel into the header, highlights open action and provides immediate status; clipboard fallback panel is above the grid. Workbook and clipboard engines unchanged. Mac/iPad UI retest required. No formal D03 test closed.
+
+## P2.3a owner-reported iPad evidence — December 22, 2026
+- GitHub Pages deployment green; Home Screen version P2.3a confirmed.
+- Editing C2 and committing with Tab, movement to D2 and recalculation: pass.
+- Internal keyboard copy/paste and clipboard exchange with Apple Notes: pass.
+- Single and multiple entire-column value copy/paste: pass.
+- Export menu and Download .xlsx: pass. Save to Files via the share sheet offered two items and no filename change: open defect P2-002. Suspected cause: extra share title. Actual iPad behavior requires retest.
+- Wi-Fi off/Airplane Mode, save C2=500, complete restart, reopen, D4=1500, offline download: owner-reported pass.
+- P2.3b correction only: name field and share file-only payload. Cut/paste and full formula/style-preserving clipboard remain Phase 3. Formal D03 acceptance remains open.
+- P2.3b retest: export with custom name via download and Share/Save to Files; confirm one valid XLSX, cancel and confirm no false saving message. Retest offline and verify file in Mac Excel. Confirm version and local data preservation.
+- P2.3b automated regression: 21 clipboard assertions, 25 engine assertions, 5 negative cases, independent XLSX round-trip validation, mocked filename/share/download/cancel checks passed. Engine and clipboard files byte-identical to P2.3a. No actual iPadOS share sheet test performed by developer.

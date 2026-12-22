@@ -21,3 +21,5 @@ button[aria-expanded="true"]:hover{background:#31577d;color:#fff}
 #exportNotice{flex:1 0 100%;font-size:13px;color:#253d59}
 #clipPanel{border-bottom:1px solid var(--line)}
 @media(max-width:700px){.export-panel{padding:9px 12px}.export-panel button{min-height:38px}}
+
+.export-panel label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}.export-panel input{box-sizing:border-box;display:block;width:min(100%,520px);font:inherit;font-size:16px;padding:8px 10px;border:1px solid #b9c8d4;border-radius:5px;background:#fff;color:#172b3a}

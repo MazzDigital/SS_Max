@@ -1,0 +1,33 @@
+// Mocked DOM and Web Share contract. Not an iPadOS share-sheet test.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+const exportCode=source.slice(source.indexOf("const MIME="),source.indexOf('function occupied('));
+const elements=new Map();
+function $(id){if(!elements.has(id))elements.set(id,{hidden:true,value:'',textContent:'',disabled:false,setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id)}
+let payload,download,shareError,n=0;
+const context=vm.createContext({$,Blob,File,Date,book:{blocked:false},draft:false,apply:()=>true,name:'Sample.xlsx',exportBook:()=>new Uint8Array([80,75,3,4]),changed:()=>n++,message:()=>{},lastExport:null,navigator:{canShare:({files})=>files.length===1,share:async x=>{if(shareError)throw shareError;payload=x}},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({click(){download=this.download},remove(){}})},setTimeout(){}});
+vm.runInContext(exportCode,context);
+const filename=v=>vm.runInContext('exportFilename('+JSON.stringify(v)+')',context);
+assert.equal(filename('Trip ledger'),'Trip ledger.xlsx');
+assert.equal(filename('  Trip ledger.XLSX  '),'Trip ledger.xlsx');
+for(const bad of ['','.','..','bad/name','bad\\name','bad:filename','bad.','x'.repeat(176)])assert.throws(()=>filename(bad));
+$('export').onclick();
+assert.match($('exportFilename').value,/^Sample-SSMax-test-.*\.xlsx$/);
+$('exportFilename').value='Travel ledger';
+await $('shareFile').onclick();
+assert.deepEqual(Object.keys(payload),['files']);
+assert.equal(payload.files.length,1);
+assert.equal(payload.files[0].name,'Travel ledger.xlsx');
+assert.equal(payload.files[0].type,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+assert.match($('exportNotice').textContent,/verify/);
+assert.equal(n,1);
+$('export').onclick();$('exportFilename').value='Test download.xlsx';$('downloadFile').onclick();
+assert.equal(download,'Test download.xlsx');assert.equal(n,2);
+$('export').onclick();$('exportFilename').value='Invalid/name';$('downloadFile').onclick();
+assert.match($('exportHelp').textContent,/valid file name/);assert.equal(n,2);
+$('exportFilename').value='Canceled';shareError={name:'AbortError'};await $('shareFile').onclick();
+assert.match($('exportNotice').textContent,/canceled/);assert.equal(n,2);
+assert.equal($('shareFile').disabled,false);assert.equal($('downloadFile').disabled,false);
+console.log('PASS filename validation, default name, file-only Web Share payload, download naming, invalid-name rejection and share-cancel feedback (mocked APIs).');
