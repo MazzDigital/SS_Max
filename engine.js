@@ -84,12 +84,39 @@ export function calculate(cells){
 }
 function readCell(n,shared){let type=n.attrs.t||'n',v=one(n,'v'),f=one(n,'f');if(f)return {raw:'='+txt(f),formula:true,node:n};let x=txt(v);let raw=null;if(type==='s'){raw=shared[+x]??''}else if(type==='inlineStr'){raw=kids(one(n,'is'),'t').map(txt).join('')||kids(one(n,'is'),'r').map(r=>txt(one(r,'t'))).join('')}else if(type==='str'||type==='e'||type==='d')raw=x;else if(type==='b')raw=x==='1'?true:false;else if(x!=='')raw=Number(x);return {raw,formula:false,node:n}}
 function pathTarget(target){let p=target.startsWith('/')?target.slice(1):'xl/'+target;if(!safeName(p))throw Error('Unsafe worksheet path');return p}
+
+// Remove only unused external/broken workbook metadata from a new byte copy.
+export async function prepareEditableCopy(input){
+ let entries=await unzip(input),wb=parse(entries.get('xl/workbook.xml')),wr=parse(entries.get('xl/_rels/workbook.xml.rels')),ct=parse(entries.get('[Content_Types].xml'));
+ const dn=one(wb,'definedNames'),bad=kids(dn,'definedName').filter(n=>/\[\d+\]|#REF!/.test(txt(n))),badNames=new Set(bad.map(n=>String(n.attrs.name||'').toLowerCase()));
+ const external=/\[\d+\]|\[[^\]]+\.(?:xlsx|xlsm|xls|xlsb)\]/i;
+ const used=expression=>external.test(expression)||[...badNames].some(n=>n&&new RegExp('(^|[^a-z0-9_.])'+n.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9_.])','i').test(expression));
+ const scan=n=>{if(!n?.name)return;if(/^(?:f|formula|formula1|formula2|definedName)$/i.test(local(n))&&used(txt(n)))throw Error('A formula or validation rule may use an obsolete reference. No cleanup performed.');for(const c of n.children||[])scan(c)};
+ for(const n of kids(dn,'definedName'))if(!bad.includes(n))scan(n);
+ for(const [path,bytes] of entries)if(path.startsWith('xl/')&&path.endsWith('.xml')&&path!=='xl/workbook.xml'&&!path.startsWith('xl/externalLinks/'))scan(parse(bytes));
+ const refs=one(wb,'externalReferences'),rels=kids(wr,'Relationship').filter(n=>(n.attrs.Type||'').endsWith('/externalLink'));
+ const ids=new Set(rels.map(n=>n.attrs.Id));
+ if(kids(refs,'externalReference').some(n=>!ids.has(n.attrs['r:id'])))throw Error('Unrecognized external reference structure; no cleanup performed.');
+ if(kids(refs,'externalReference').length!==rels.length)throw Error('Unrecognized external relationship structure; no cleanup performed.');
+ const removed=rels.length+bad.length;
+ if(!removed)throw Error('No safely removable workbook references detected.');
+ if(refs)wb.children=wb.children.filter(n=>n!==refs);
+ if(dn){dn.children=dn.children.filter(n=>!bad.includes(n));if(!kids(dn,'definedName').length)wb.children=wb.children.filter(n=>n!==dn)}
+ wr.children=wr.children.filter(n=>!rels.includes(n));
+ ct.children=ct.children.filter(n=>!String(n.attrs?.PartName||'').startsWith('/xl/externalLinks/'));
+ for(const path of entries.keys())if(path.startsWith('xl/externalLinks/'))entries.delete(path);
+ entries.set('xl/workbook.xml',encode(wb));entries.set('xl/_rels/workbook.xml.rels',encode(wr));entries.set('[Content_Types].xml',encode(ct));
+ return {bytes:zipStored(entries),removedLinks:rels.length,removedNames:bad.length};
+}
+function cellRange(ref){let parts=ref.replaceAll('$','').split(':');if(parts.length>2)throw Error('Unsupported protected range');let [r,c]=coord(parts[0]),[r2,c2]=coord(parts[1]||parts[0]);return {r1:Math.min(r,r2),r2:Math.max(r,r2),c1:Math.min(c,c2),c2:Math.max(c,c2)}}
+export function restrictedCell(sheet,r,c){return sheet.restricted?.some(x=>r>=x.r1&&r<=x.r2&&c>=x.c1&&c<=x.c2)||false}
+
 export async function openBook(buffer){
- let entries=await unzip(buffer), warnings=[], blocked=false;
+ let entries=await unzip(buffer), warnings=[], notices=[], blocked=false;
  const fail=s=>{warnings.push(s);blocked=true}, get=p=>{if(!entries.has(p))throw Error('Missing workbook component '+p);return parse(entries.get(p))};
- for(const p of entries.keys())if(!/^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml|theme\/theme\d+\.xml|worksheets\/sheet\d+\.xml))$/.test(p))fail('Unqualified package part: '+p.replace(/\d+/g,'#'));
+ for(const p of entries.keys())if(!/^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml|theme\/theme\d+\.xml|worksheets\/(?:sheet\d+\.xml|_rels\/sheet\d+\.xml\.rels)))$/.test(p))fail('Unqualified package part: '+p.replace(/\d+/g,'#'));
  for(const p of entries.keys())if(/(?:externalLinks\/|vbaProject|activeX\/|embeddings\/|pivotTables\/|pivotCache\/|connections\.xml|queryTables\/|drawings\/|tables\/|threadedComments\/|\/comments\d*\.xml|customXml\/|_xmlsignatures\/)/i.test(p))fail('Unsupported workbook object: '+p.replace(/\d+/g,'#'));
- for(const [p,b] of entries)if(/\.rels$/i.test(p)){let r=parse(b);for(const n of kids(r,'Relationship')){let type=(n.attrs.Type||'unknown').split('/').at(-1);if(/^xl\/worksheets\/_rels\//.test(p))fail('Worksheet relationship: '+type+' ('+p+')');if(n.attrs.TargetMode==='External')fail('External relationship: '+type+' (not opened)')}}
+ for(const [p,b] of entries)if(/\.rels$/i.test(p)){let r=parse(b);for(const n of kids(r,'Relationship')){let type=(n.attrs.Type||'unknown').split('/').at(-1);if(/^xl\/worksheets\/_rels\/sheet\d+\.xml\.rels$/.test(p)&&type==='hyperlink'&&n.attrs.TargetMode==='External'){notices.push('External hyperlink preserved, inactive in SS_Max.');continue}if(/^xl\/worksheets\/_rels\//.test(p))fail('Worksheet relationship: '+type+' ('+p+')');if(n.attrs.TargetMode==='External')fail('External relationship: '+type+' (not opened)')}}
  let types=get('[Content_Types].xml');if(types.children.some(n=>n.attrs&&/(macroEnabled|vbaProject|activeX|oleObject)/i.test(n.attrs.ContentType||'')))fail('Macro or embedded-object content type.');
  let wb=get('xl/workbook.xml'),rels=get('xl/_rels/workbook.xml.rels'),rel=new Map(kids(rels,'Relationship').map(n=>[n.attrs.Id,n.attrs.Target]));
  if(one(wb,'externalReferences'))fail('External workbook references present.');
@@ -99,21 +126,26 @@ export async function openBook(buffer){
  let sheets=[];
  for(const sh of kids(one(wb,'sheets'),'sheet')){
   let name=sh.attrs.name,p=pathTarget(rel.get(sh.attrs['r:id'])||''),root=get(p),data=one(root,'sheetData');if(!data)throw Error('Not a worksheet');
-  let cells=new Map(),rowMap=new Map(),maxR=1,maxC=1;for(const [tag,label] of [['sheetProtection','Sheet protection'],['mergeCells','Merged cells'],['conditionalFormatting','Conditional formatting'],['dataValidations','Data validation']])if(one(root,tag))fail('Sheet '+(sheets.length+1)+': '+label+' ('+kids(root,tag).length+' block(s))');
+  let cells=new Map(),rowMap=new Map(),maxR=1,maxC=1,restricted=[];
+  for(const [tag,label] of [['sheetProtection','Sheet protection'],['conditionalFormatting','Conditional formatting']])if(one(root,tag))fail('Sheet '+(sheets.length+1)+': '+label);
+  for(const [tag,child,attr,label] of [['mergeCells','mergeCell','ref','Merged regions'],['dataValidations','dataValidation','sqref','Validated cells'],['hyperlinks','hyperlink','ref','Hyperlinked cells']]){
+   let rules=kids(one(root,tag),child); if(!rules.length)continue;
+   try{for(const rule of rules){if(!rule.attrs[attr])throw Error('Missing range');for(const r of rule.attrs[attr].trim().split(/\s+/))restricted.push(cellRange(r))}notices.push('Sheet '+(sheets.length+1)+': '+label+' preserved; editing those cells is locked.')}catch{fail('Sheet '+(sheets.length+1)+': unsupported '+label+' range.')}
+  }
   for(const row of kids(data,'row')){let rn=+row.attrs.r;if(!rn)throw Error('Unsupported row position');rowMap.set(rn,row);maxR=Math.max(maxR,rn);
    for(const n of kids(row,'c')){let a=n.attrs.r,[r,c]=coord(a);maxR=Math.max(maxR,r);maxC=Math.max(maxC,c);let cell=readCell(n,shared);cells.set(a,cell);
     if(cell.formula){let f=one(n,'f');if(Object.keys(f.attrs||{}).length||!txt(f))fail('Shared/array/special formula present.');try{formulaEval(cell.raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))fail('Formula outside prototype subset.')}}}
   }
   let dim=one(root,'dimension');if(dim?.attrs.ref){try{let [r,c]=coord(dim.attrs.ref.split(':').at(-1));maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}catch{}}
-  sheets.push({name,p,root,data,cells,rowMap,maxR,maxC,changed:new Map(),calc:calculate(cells)});
+  sheets.push({name,p,root,data,cells,rowMap,maxR,maxC,changed:new Map(),restricted,calc:calculate(cells)});
  }
  if(!sheets.length)throw Error('No worksheets');
- return {entries,wb,sheets,formatXfs,date1904,blocked,warnings:[...new Set(warnings)]};
+ return {entries,wb,sheets,formatXfs,date1904,blocked,warnings:[...new Set(warnings)],notices:[...new Set(notices)]};
 }
 export function editMany(book,index,edits){
  if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];
  // Validate every destination and formula before touching the model.
- let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
+ let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(restrictedCell(s,r,c))throw Error('This cell belongs to a preserved merged, validated or linked region; editing is locked.');if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
  if(formula){try{formulaEval(raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))throw Error('Only basic arithmetic, SUM, AVERAGE and same-sheet references supported')}}
  return {address,raw,formula,r,c}});
  for(let {address,raw,formula,r,c} of checked){let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c)}

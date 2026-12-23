@@ -1,5 +1,5 @@
 import {displayValue} from './formats.js';
-import {openBook,editMany,edit,exportBook,colName,coord,inputValue} from './engine.js';
+import {openBook,editMany,edit,exportBook,colName,coord,inputValue,prepareEditableCopy,restrictedCell} from './engine.js';
 import {bounds,selectionText,pasteValues} from './clipboard.js';
 const $=id=>document.getElementById(id),grid=$('grid'),entry=$('entry');let book=null,original=null,name='',tab=0,r=1,c=1,anchor=[1,1],rowStart=1,colStart=1,dirty=false,saveTimer=null,epoch=0,saveQueue=Promise.resolve(),lastSaved=null,lastExport=null,draft=false,inline=null,lastCellTap=null,mode='cells',clipboardWaiting=false;
 const PAGE=40,COLS=12;let dbPromise;
@@ -18,18 +18,18 @@ function headerSelect(kind,n,extend){lastCellTap=null;if(draft&&!apply())return;
 function clipboardNote(text){$('clipboardStatus').textContent=text;}
 
 function render(){if(!book)return;inline=null;let s=sheet();$('book').textContent=name;$('meta').textContent=book.sheets.length+' worksheet'+(book.sheets.length===1?'':'s')+' · '+s.name+' · '+s.maxR.toLocaleString()+' × '+s.maxC+' extent';
- $('address').value=address();let cell=s.cells.get(address());entry.value=cell?.formula?cell.raw:(typeof cell?.raw==='string'&&cell.raw.startsWith('=')?"'"+cell.raw:rawText(cell?.raw));draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;let b=selectionBounds();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':address();entry.disabled=$('apply').disabled=$('save').disabled=$('export').disabled=book.blocked;
+ $('address').value=address();let cell=s.cells.get(address());entry.value=cell?.formula?cell.raw:(typeof cell?.raw==='string'&&cell.raw.startsWith('=')?"'"+cell.raw:rawText(cell?.raw));draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;let b=selectionBounds();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':address();entry.disabled=$('apply').disabled=book.blocked||restrictedCell(s,r,c);$('save').disabled=$('export').disabled=book.blocked;
  $('tabs').replaceChildren(...book.sheets.map((sh,i)=>{let b=document.createElement('button');b.textContent=sh.name;b.classList.toggle('active',tab===i);b.onclick=()=>{if(draft&&!apply())return;lastCellTap=null;tab=i;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';render();focusGrid()};return b}));
  $('range').textContent='Rows '+rowStart+'–'+Math.min(rowStart+PAGE-1,limitR());$('prev').disabled=rowStart===1;$('next').disabled=rowStart+PAGE>limitR();$('left').disabled=colStart===1;$('right').disabled=colStart+COLS>limitC();
  let table=document.createElement('table');table.className='grid';let thead=table.createTHead(),tr=thead.insertRow();let th=document.createElement('th');th.textContent='';th.onclick=()=>headerSelect('all',1,false);tr.append(th);for(let cc=colStart;cc<=Math.min(colStart+COLS-1,limitC());cc++){let th=document.createElement('th');th.textContent=colName(cc);th.classList.toggle('header-selected',mode==='columns'&&cc>=b.c1&&cc<=b.c2);th.onclick=e=>headerSelect('columns',cc,e.shiftKey);tr.append(th)}
- let tbody=table.createTBody();for(let rr=rowStart;rr<=Math.min(rowStart+PAGE-1,limitR());rr++){let row=tbody.insertRow(),head=document.createElement('th');head.className='rownum';head.textContent=rr;head.classList.toggle('header-selected',mode==='rows'&&rr>=b.r1&&rr<=b.r2);head.onclick=e=>headerSelect('rows',rr,e.shiftKey);row.append(head);for(let cc=colStart;cc<=Math.min(colStart+COLS-1,limitC());cc++){let td=row.insertCell(),x=s.calc.get(colName(cc)+rr);td.dataset.cell=colName(cc)+rr;td.textContent=displayValue(x,book.formatXfs?.[+(s.cells.get(td.dataset.cell)?.node?.attrs.s||0)]??'General',book.date1904);td.classList.toggle('num',typeof x==='number');td.classList.toggle('err',typeof x==='string'&&x.startsWith('#'));td.classList.toggle('selected',selected(rr,cc));td.classList.toggle('active',rr===r&&cc===c);td.onclick=e=>{if(e.target===inline)return;let key=tab+':'+colName(cc)+rr,now=Date.now(),double=lastCellTap?.key===key&&now-lastCellTap.time<500&&!e.shiftKey;lastCellTap=double?null:{key,time:now};if(!select(rr,cc,e.shiftKey))return;if(double&&!book.blocked&&r===rr&&c===cc&&!draft)startInline();else focusGrid()}}}
+ let tbody=table.createTBody();for(let rr=rowStart;rr<=Math.min(rowStart+PAGE-1,limitR());rr++){let row=tbody.insertRow(),head=document.createElement('th');head.className='rownum';head.textContent=rr;head.classList.toggle('header-selected',mode==='rows'&&rr>=b.r1&&rr<=b.r2);head.onclick=e=>headerSelect('rows',rr,e.shiftKey);row.append(head);for(let cc=colStart;cc<=Math.min(colStart+COLS-1,limitC());cc++){let td=row.insertCell(),x=s.calc.get(colName(cc)+rr);td.dataset.cell=colName(cc)+rr;td.textContent=displayValue(x,book.formatXfs?.[+(s.cells.get(td.dataset.cell)?.node?.attrs.s||0)]??'General',book.date1904);td.classList.toggle('num',typeof x==='number');td.classList.toggle('restricted',restrictedCell(s,rr,cc));td.classList.toggle('err',typeof x==='string'&&x.startsWith('#'));td.classList.toggle('selected',selected(rr,cc));td.classList.toggle('active',rr===r&&cc===c);td.onclick=e=>{if(e.target===inline)return;let key=tab+':'+colName(cc)+rr,now=Date.now(),double=lastCellTap?.key===key&&now-lastCellTap.time<500&&!e.shiftKey;lastCellTap=double?null:{key,time:now};if(!select(rr,cc,e.shiftKey))return;if(double&&!book.blocked&&r===rr&&c===cc&&!draft)startInline();else focusGrid()}}}
  grid.replaceChildren(table,proxy);
 }
 function restoreSaveNote(){note(dirty?'Unsaved local changes':lastSaved?'Saved locally · '+new Date(lastSaved).toLocaleTimeString():'Not saved')}
 function cancelDraft(){draft=false;inline=null;render();restoreSaveNote();focusGrid()}
 function moveAfter(key,shift){select(r+(key==='Enter'?(shift?-1:1):0),c+(key==='Tab'?(shift?-1:1):0))}
 function startInline(initial=null){
- if(!book||book.blocked)return;
+ if(!book||book.blocked||restrictedCell(sheet(),r,c))return;
  if(draft&&!apply())return;
  let td=grid.querySelector('[data-cell="'+address()+'"]');if(!td)return;
  let input=document.createElement('textarea');input.rows=1;input.setAttribute('enterkeyhint','done');input.className='in-cell-editor';input.autocomplete='off';input.setAttribute('aria-label','Edit '+address());input.value=initial===null?entry.value:initial;inline=input;td.replaceChildren(input);setEditing(true);
@@ -44,16 +44,23 @@ function select(rr,cc,extend=false){if(draft&&!apply()){(inline||entry).focus();
 function save(){if(!book||book.blocked)return Promise.resolve(false);clearTimeout(saveTimer);let e=epoch,snapshot={original,name,patches:book.sheets.map(s=>[...s.changed]),savedAt:Date.now(),exportedAt:lastExport};note(draft?'Uncommitted cell edit; saving prior changes…':'Saving local copy…');
  let work=saveQueue.catch(()=>{}).then(()=>writeSnapshot(snapshot)).then(()=>{if(e===epoch){lastSaved=snapshot.savedAt;dirty=false;note(draft?'Uncommitted cell edit':'Saved locally · '+new Date(lastSaved).toLocaleTimeString())}return true}).catch(err=>{if(e===epoch){dirty=true;note('Save failed — edits retained');message('Local save failed: '+err.message)}return false});saveQueue=work;return work}
 function changed(){dirty=true;epoch++;note('Unsaved local changes');clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
-function apply(){if(!book||book.blocked)return false;let value=entry.value;try{edit(book,tab,address(),inputValue(value),value.startsWith('='));changed();render();focusGrid();return true}catch(e){message(e.message);(inline||entry).focus();return false}}
+function apply(){if(!book||book.blocked||restrictedCell(sheet(),r,c))return false;let value=entry.value;try{edit(book,tab,address(),inputValue(value),value.startsWith('='));changed();render();focusGrid();return true}catch(e){message(e.message);(inline||entry).focus();return false}}
 async function load(bytes,filename,restored=null){
  if(draft&&!restored&&!apply())return;
  if(book&&!restored&&!confirm('Replace the current prototype workspace? Export an independent copy first if you need to retain it.'))return;
  if(dirty&&!restored){let ok=await save();if(!ok)return}
  clearTimeout(saveTimer);await saveQueue;let candidate=await openBook(bytes);book=candidate;epoch++;original=bytes;name=filename;lastCellTap=null;tab=0;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';dirty=false;lastExport=null;lastSaved=null;
  if(restored){for(let i=0;i<restored.patches.length;i++)editMany(book,i,restored.patches[i].map(([address,x])=>({address,...x})));lastSaved=restored.savedAt;lastExport=restored.exportedAt}
- exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');message(candidate.warnings.length?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':'');
+ exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');$('prepareCopy').hidden=!candidate.blocked||!candidate.warnings.some(x=>/external workbook references|external defined names|broken defined names/i.test(x));message(candidate.blocked?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':candidate.notices?.length?'Compatibility notes:\n'+candidate.notices.join('\n'):'');
  note(restored?'Restored local save · '+new Date(lastSaved).toLocaleTimeString():candidate.blocked?'Read-only, not saved':'Not saved');$('exportStatus').textContent=lastExport?'Last export · '+new Date(lastExport).toLocaleTimeString():'';render();if(!candidate.blocked&&!restored){changed();focusGrid()}
 }
+$('prepareCopy').onclick=async()=>{
+ if(!book?.blocked||!original)return;
+ if(!confirm('Create a separate local copy removing only unused external workbook links and broken names? Merged, validated and linked cells will remain protected. The original file is not changed.'))return;
+ const source=original,filename=name.replace(/\.xlsx$/i,'')+'-SSMax-Copy.xlsx';
+ try{let result=await prepareEditableCopy(source),candidate=await openBook(result.bytes);if(candidate.blocked){message('Copy not created: additional compatibility restrictions remain. Original unchanged.\n'+candidate.warnings.join('\n'));return}if(original!==source)return;await load(result.bytes,filename);if(name===filename)clipboardNote('Local copy prepared: '+result.removedLinks+' external link(s), '+result.removedNames+' obsolete name(s).');}
+ catch(e){message('Copy not created: '+e.message+'\nOriginal unchanged.')}
+};
 async function loadFixture(file){try{let res=await fetch('fixtures/'+file);if(!res.ok)throw Error('Fixture unavailable');await load(await res.arrayBuffer(),file)}catch(e){message('Open failed: '+e.message)}}
 $('open').onclick=()=>$('file').click();$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>64*1024*1024)throw Error('File exceeds prototype limit');await load(await f.arrayBuffer(),f.name)}catch(err){message('Open failed: '+err.message)}finally{e.target.value=''}};
 $('sample').onclick=()=>loadFixture('Sample.xlsx');$('blank').onclick=()=>loadFixture('Blank.xlsx');$('save').onclick=()=>{if(!draft||apply())save()};$('apply').onclick=apply;
@@ -98,7 +105,7 @@ grid.addEventListener('keydown',e=>{
  if(e.shiftKey&&e.code==='Space'){e.preventDefault();headerSelect('rows',r,false);return}
  if(dir){lastCellTap=null;e.preventDefault();let [dr,dc]=dir;let pos=mod?jump(dr,dc):[r+dr,c+dc];if(e.shiftKey&&mode==='columns'&&dc){headerSelect('columns',Math.max(1,Math.min(limitC(),pos[1])),true)}else if(e.shiftKey&&mode==='rows'&&dr){headerSelect('rows',Math.max(1,Math.min(limitR(),pos[0])),true)}else select(...pos,e.shiftKey);focusGrid()}
  else if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();select(r+(e.key==='Enter'?(e.shiftKey?-1:1):0),c+(e.key==='Tab'?(e.shiftKey?-1:1):0));focusGrid()}
- else if(!book.blocked&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();edit(book,tab,address(),null,false);changed();render();focusGrid()}
+ else if(!book.blocked&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();try{edit(book,tab,address(),null,false);changed();render();focusGrid()}catch(err){clipboardNote(err.message)}}
  else if(!book.blocked&&e.key==='F2'){e.preventDefault();startInline()}
  else if(!book.blocked&&!mod&&e.key.length===1){e.preventDefault();startInline(e.key)}
 });
@@ -132,14 +139,14 @@ async function startCache(){
  let status=$('offline');if(!('serviceWorker'in navigator)){status.textContent='Offline cache unavailable (HTTPS or localhost required)';return}
  status.textContent='Checking offline files…';
  try{
-  let reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
+  let reg=await navigator.serviceWorker.getRegistration();if(!reg||navigator.onLine!==false)try{reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})}catch(e){if(!reg)throw e}
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   let active=(await navigator.serviceWorker.ready).active;
   if(!active)throw Error('No active offline worker');
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_P24A'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_P25'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';

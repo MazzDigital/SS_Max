@@ -1,14 +1,14 @@
-# SS_Max — Phase 2 feasibility prototype (P2.4a)
+# SS_Max — Phase 2 feasibility prototype (P2.5)
 December 22, 2026. NOT a production app. Use synthetic test workbooks only.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8772/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8773/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
 ## GitHub Pages update (only after local testing)
-Use existing MazzDigital/SS_Max repository. Upload the extracted P2.4a contents to the same root; replace existing filenames and add the new cache test. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.4a version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+Use existing MazzDigital/SS_Max repository. Upload the extracted P2.5 contents to the same root; replace existing filenames and add the new compatibility test. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.5 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -39,3 +39,6 @@ This narrow feasibility update renders common Excel dates, time, numeric, curren
 
 ## P2.4a — Offline cache recovery
 December 23, 2026. After an iPadOS update, the installed Home Screen app showed Offline Asset Unavailable while Safari could open P2.4. This release changes only app startup status and static app caching. Missing known assets are downloaded and recached when online; SHA-256 checks prevent mixing assets from different releases. All 13 files must be available for a verified readiness report. The old worker may not switch immediately: keep Wi-Fi on, allow deployment to finish, launch the existing Home Screen icon, allow time for the new worker to install, close all SS_Max windows, then reopen. Do not uninstall or clear website data. If it remains stuck, report the error rather than deleting anything. If files were evicted and there is no internet, recovery cannot be guaranteed; keep separate XLSX backups. No changes to database identity/schema, workbook engine, styles, or clipboard.
+
+## P2.5 — Local editable-copy compatibility
+Open a private duplicate on the iPad. When obsolete workbook links or names block editing, tap Prepare editable copy and confirm. The tool scans formulas, defined names and validation expressions for potential dependencies; if an unsafe dependency or other remaining blocker is found, it refuses the copy and explains why. Otherwise it removes stale external workbook metadata and unused broken names from a new local workspace named -SSMax-Copy.xlsx. Original is not overwritten. The new copy can be exported under a separate name. External hyperlinks remain inert in SS_Max and are preserved in XLSX. Merged, validated and hyperlinked cell ranges are preserved and locked against editing/paste/deletion; ordinary cells can be edited. Full merged/validation UI and rule enforcement still pending. Other blockers (protected sheets, conditional formatting, unknown package parts, unsupported formulas) remain. P2.5 also attempts offline readiness verification via an existing worker before network registration. Continuous scroll and color/style rendering are not included in this release. Never upload the private workbook.

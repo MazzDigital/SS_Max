@@ -8,6 +8,6 @@ class Handler(SimpleHTTPRequestHandler):
                       ".js": "text/javascript", ".mjs": "text/javascript",
                       ".webmanifest": "application/manifest+json"}
 os.chdir(Path(__file__).resolve().parent)
-with ThreadingHTTPServer(("127.0.0.1", 8772), Handler) as server:
-    print("SS_Max P2.4a: open http://127.0.0.1:8772/ in Safari", flush=True)
+with ThreadingHTTPServer(("127.0.0.1", 8773), Handler) as server:
+    print("SS_Max P2.5: open http://127.0.0.1:8773/ in Safari", flush=True)
     server.serve_forever()

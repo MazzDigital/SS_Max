@@ -1,12 +1,12 @@
-// P2.4a -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v4a';
+// P2.5 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v5';
 const HASHES={
- "./": "b982479b55164ec1ae509ac09dc35f7c471aabe8223b11f56a05ff73d3a7c5a1",
- "index.html": "b982479b55164ec1ae509ac09dc35f7c471aabe8223b11f56a05ff73d3a7c5a1",
- "style.css": "b829853176748cb99762f7dd5f58715f282f858bdf5c43e9e1e1ed52af1f25b2",
+ "./": "f088a3979a8cde52f3b3a3cc635f2f1074d33c8b93c8a6546c3fe592583f4757",
+ "index.html": "f088a3979a8cde52f3b3a3cc635f2f1074d33c8b93c8a6546c3fe592583f4757",
+ "style.css": "cdc32902c5b90bb9806a85a0785255e869aa578312e612282433b1d25bb84c2d",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "701df80b8b92bcddd7f088792b8f92579528f8ea0e4a85d3959315ff4adc4d17",
- "engine.js": "3ef5786358f58b1e515ae6c8774d7ce2afa8145af4ce9899266077e7a6c06c13",
+ "app.js": "43916169b76fa884114ae6c8795be1f349da315ec9ec5a5250ed2c2c516b8d65",
+ "engine.js": "32ca3a95a8710b2226d902cb81fb9b08061d73d2bd748dc7a2f03f6658319f18",
  "clipboard.js": "f05bc6b6ab9d1004bf7ea8e19a65e541228b920aa41769dd2bcc54651a12a4ae",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
@@ -55,6 +55,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P24A'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P25'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });
