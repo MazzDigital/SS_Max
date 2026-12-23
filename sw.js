@@ -1,13 +1,13 @@
-// P2.7 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v7';
+// P2.8 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v8';
 const HASHES={
- "./": "6acf7d0a5adb05185c48785eec733197438fbeff7669550c758cbca16dc65348",
- "index.html": "6acf7d0a5adb05185c48785eec733197438fbeff7669550c758cbca16dc65348",
- "style.css": "6b2143b7d2aa0dd335d66b0d3b147996527c0dca9921f545da8701458b6c97f9",
+ "./": "46c36f437f0dc4999877c10810ae2878beded3448032cc8eb23e9964d96ea1d9",
+ "index.html": "46c36f437f0dc4999877c10810ae2878beded3448032cc8eb23e9964d96ea1d9",
+ "style.css": "2c72bf1358001d02b7a2399ccb7fa8591fa882f909f262da7a03745e457c204a",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "3c54ccbad3b4cfc4ddceae70f9a12cd07cea63fa7564c4e2f9132d8e09388e4c",
- "engine.js": "90e556538446eaca5f62f1e8e9e563674a20bc0f1c45111108712257fda9fdcd",
- "clipboard.js": "f05bc6b6ab9d1004bf7ea8e19a65e541228b920aa41769dd2bcc54651a12a4ae",
+ "app.js": "98c741fd5d849ce19f515b6501528bcc647e667a1dda32ad5958fa518994ad40",
+ "engine.js": "9db8ed23def6d0a2c6fe8e14f515375738a3bb9012e6e5725d1c66a0e5feaf93",
+ "clipboard.js": "c984ec59cff50e7088f297c768e6978c579ac0a4d784dd571b051b812d0cb982",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
  "grid-view.js": "d4868c4566a122d5394d7a61ad6ddbaeb1334b40aa45742326df222fc9ffba8c",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P27'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P28'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

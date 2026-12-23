@@ -43,3 +43,5 @@ button[aria-expanded="true"]:hover{background:#31577d;color:#fff}
 .structure-panel button{min-height:36px;padding:6px 9px;font-size:13px}
 #sourceStatus{flex:1 0 100%;font-size:13px}
 #zoom{width:110px;min-width:80px;accent-color:#286a91}#zoomValue{font-size:12px;min-width:42px}
+
+#historyStatus{font-size:12px;color:#8b5225}#historyStatus:empty{display:none}

@@ -142,23 +142,24 @@ export async function openBook(buffer){
  if(!sheets.length)throw Error('No worksheets');
  return {entries,wb,sheets,formatXfs,date1904,styleRoot,themeRoot:entries.has('xl/theme/theme1.xml')?get('xl/theme/theme1.xml'):null,blocked,warnings:[...new Set(warnings)],notices:[...new Set(notices)]};
 }
-export function editMany(book,index,edits){
+export function editMany(book,index,edits,{restore=false}={}){
  if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];
  // Validate every destination and formula before touching the model.
- let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(restrictedCell(s,r,c))throw Error('This cell belongs to a preserved merged, validated or linked region; editing is locked.');if(r>rowLimit(s)||c>colLimit(s))throw Error('Outside prototype editing extent');
+ let checked=edits.map(({address,raw,formula,style})=>{let [r,c]=coord(address);if(restrictedCell(s,r,c))throw Error('This cell belongs to a preserved merged, validated or linked region; editing is locked.');if(!restore&&(r>rowLimit(s)||c>colLimit(s)))throw Error('Outside prototype editing extent');
  if(formula){try{formulaEval(raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))throw Error('Only basic arithmetic, SUM, AVERAGE and same-sheet references supported')}}
- return {address,raw,formula,r,c}});
- for(let {address,raw,formula,r,c} of checked){let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c)}
+ if(style!==undefined&&(!Number.isInteger(style)||style<0||style>=Math.max(1,book.formatXfs.length)))throw Error("Invalid cell style");
+ return {address,raw,formula,r,c,style}});
+ for(let {address,raw,formula,r,c,style} of checked){let old=s.cells.get(address);style=style??old?.style;let patch={raw,formula,...(style===undefined?{}:{style})};s.cells.set(address,{...patch,node:old?.node});s.changed.set(address,patch);s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c)}
  s.calc=calculate(s.cells);
 }
 export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){editMany(book,index,[{address,raw,formula}])}
 export function styleIndex(s,r,c){
- const cell=s.cells.get(colName(c)+r);if(cell?.node)return +(cell.node.attrs.s||0);
+ const cell=s.cells.get(colName(c)+r);if(cell?.style!==undefined)return cell.style;if(cell?.node)return +(cell.node.attrs.s||0);
  const row=s.rowMap.get(r);if(row?.attrs.customFormat==='1'&&row.attrs.s!==undefined)return +row.attrs.s;
  const column=kids(one(s.root,'cols'),'col').find(n=>c>=+n.attrs.min&&c<=+n.attrs.max);
  return +(column?.attrs.style||0);
 }
-function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){let st=styleIndex(s,r,c);n=el('c',st?{r:a,s:String(st)}:{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}return n}
+function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){let st=styleIndex(s,r,c);n=el('c',st?{r:a,s:String(st)}:{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}if(cell.style!==undefined)n.attrs.s=String(cell.style);return n}
 function setContent(n,raw,formula,computed){
  n.children=n.children.filter(x=>!x.name||!['f','v','is'].includes(local(x)));delete n.attrs.t;
  const put=(name,t)=>n.children.unshift(el(name,{},[{text:String(t)}]));
@@ -202,10 +203,10 @@ function rewriteFormula(f,oneRef,rangeRef){
 function transformPlan(op,axis){
  const {kind,at,count=1,source}=op,cap=axis==='c'?16384:1048576;
  if(!['insert','delete','copy','move'].includes(kind)||!Number.isInteger(at)||!Number.isInteger(count)||at<1||count<1||at+count-1>cap||count>256)throw Error('Invalid structural selection (maximum 256 at a time)');
- if(['copy','move'].includes(kind)&&(!Number.isInteger(source)||source<1||source+count-1>cap||axis!=='c'))throw Error('Select valid source columns first');
- if(['copy','move'].includes(kind)&&at>source&&at<=source+count-1)throw Error('Destination lies inside the source columns');
+ if(['copy','move'].includes(kind)&&(!Number.isInteger(source)||source<1||source+count-1>cap))throw Error('Select valid source rows or columns first');
+ if(['copy','move'].includes(kind)&&at>source&&at<=source+count-1)throw Error('Destination lies inside the source selection');
  let dest=kind==='move'&&at>source?at-count:at;
- if(kind==='move'&&(at===source||at===source+count))throw Error('Columns are already at that position');
+ if(kind==='move'&&(at===source||at===source+count))throw Error('Selection is already at that position');
  const map=n=>{
   if(kind==='insert'||kind==='copy')return n>=at?n+count:n;
   if(kind==='delete')return n>=at&&n<at+count?null:n>=at+count?n-count:n;
@@ -216,7 +217,7 @@ function transformPlan(op,axis){
  const range=(a,b)=>{
   let lo=Math.min(a[axis],b[axis]),hi=Math.max(a[axis],b[axis]),first,last;
   if(kind==='delete'){if(lo>=at&&hi<at+count)throw Error('A referenced range would be deleted. No changes made.');first=map(lo)??at;last=map(hi)??at-1}
-  else if(kind==='move'){let min=Infinity,max=-Infinity;for(let i=lo;i<=hi;i++){let v=map(i);min=Math.min(min,v);max=Math.max(max,v)}if(max-min!==hi-lo)throw Error('Moving these columns would split a formula range. No changes made.');first=min;last=max}
+  else if(kind==='move'){let min=Infinity,max=-Infinity;for(let i=lo;i<=hi;i++){let v=map(i);min=Math.min(min,v);max=Math.max(max,v)}if(max-min!==hi-lo)throw Error('Moving this selection would split a formula range. No changes made.');first=min;last=max}
   else {first=map(lo);last=map(hi)}
   return [{...a,[axis]:a[axis]<=b[axis]?first:last},{...b,[axis]:a[axis]<=b[axis]?last:first}];
  };
@@ -279,10 +280,15 @@ export async function structuralEdit(book,index,op){
   }
   for(const row of rows){row.children.sort((a,b)=>local(a)==='c'&&local(b)==='c'?coord(a.attrs.r)[1]-coord(b.attrs.r)[1]:local(a)==='c'?-1:local(b)==='c'?1:0)}
  }else{
-  const keep=[];
+  const keep=[],copies=[];
+  if(kind==='copy')for(const row of rows){let rr=+row.attrs.r;if(rr<source||rr>=source+count)continue;let target=at+rr-source,clone=structuredClone(row);clone.attrs.r=String(target);delete clone.attrs.spans;
+   for(const n of kids(clone,'c')){let [r,c]=coord(n.attrs.r),old=s.cells.get(n.attrs.r);n.attrs.r=colName(c)+target;
+    if(old?.formula){let f=rewriteFormula(old.raw,p.single,p.range);formulaNode(n,translateFormula(f,target-p.map(rr),0))}
+   } copies.push(clone)
+  }
   for(const row of rows){let k=p.map(+row.attrs.r);if(k===null)continue;row.attrs.r=String(k);delete row.attrs.spans;keep.push(row)}
   for(const {n,c,newV,f} of saved){n.attrs.r=colName(c)+newV;if(f)formulaNode(n,f)}
-  s.data.children=[...keep.sort((a,b)=>+a.attrs.r-+b.attrs.r)];
+  s.data.children=[...keep,...copies].sort((a,b)=>+a.attrs.r-+b.attrs.r);
  }
  for(const v of kids(views,'sheetView')){delete v.attrs.topLeftCell;for(const sel of kids(v,'selection')){sel.attrs.activeCell='A1';sel.attrs.sqref='A1';delete sel.attrs.activeCellId}}
  let dimension=one(s.root,'dimension'),newMax=kind==='insert'||kind==='copy'?Math.max(max+count,at+count-1):kind==='delete'?Math.max(1,max-Math.max(0,Math.min(count,max-at+1))):Math.max(max,p.dest+count-1);
@@ -295,4 +301,32 @@ export async function structuralEdit(book,index,op){
  if(!sh.changed.size)sh.changed.set('__structure__',{raw:null,formula:false});
  const bytes=exportBook(fresh),verified=await openBook(bytes);if(verified.blocked)throw Error('Structural verification failed.');
  return {bytes,book:verified,destination:p.dest};
+}
+
+// Relative references translate on copy, absolute references stay fixed.
+// Invalid translated addresses fail the whole paste rather than silently changing meaning.
+export function translateFormula(f,dr,dc){
+ const shift=x=>({...x,r:x.ar?x.r:x.r+dr,c:x.ac?x.c:x.c+dc});
+ return rewriteFormula(f,shift,(a,b)=>[shift(a),shift(b)]);
+}
+// A checkpoint references immutable original XLSX bytes and copies edit descriptors.
+// History is deliberately bounded and lives only for the current open session.
+export function checkpoint(book,original,position){
+ return {original,patches:book.sheets.map(s=>[...s.changed].map(([a,x])=>[a,{...x}])),position:{...position,anchor:[...position.anchor]}};
+}
+export async function restoreCheckpoint(state){
+ let b=await openBook(state.original);if(b.blocked)throw Error('History checkpoint is not editable');
+ for(let i=0;i<state.patches.length;i++)editMany(b,i,state.patches[i].map(([address,x])=>({address,...x})),{restore:true});
+ return b;
+}
+export class EditHistory{
+ constructor(max=30,bytes=48*1024*1024){this.max=max;this.bytes=bytes;this.undo=[];this.redo=[]}
+ clear(){this.undo=[];this.redo=[]}
+ trim(){
+  const size=()=>{let seen=new Set(),total=0;for(let s of [...this.undo,...this.redo]){if(!seen.has(s.original)){seen.add(s.original);total+=s.original.byteLength}for(const a of s.patches)for(const [addr,x] of a)total+=96+addr.length*2+(typeof x.raw==='string'?x.raw.length*2:8)}return total};
+  while(this.undo.length+this.redo.length>this.max||size()>this.bytes){if(this.undo.length)this.undo.shift();else if(this.redo.length)this.redo.shift();else break}
+ }
+ record(state){this.redo=[];this.undo.push(state);this.trim();return this.undo.includes(state)}
+ peek(redo=false){return (redo?this.redo:this.undo).at(-1)}
+ complete(redo,current){const from=redo?this.redo:this.undo,to=redo?this.undo:this.redo;from.pop();to.push(current);this.trim()}
 }

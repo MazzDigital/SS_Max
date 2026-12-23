@@ -1,4 +1,4 @@
-import {colName,inputValue,editMany} from './engine.js';
+import {colName,inputValue,editMany,styleIndex,translateFormula,restrictedCell} from './engine.js';
 export const MAX_CELLS=30000,MAX_CHARS=2000000;
 export function bounds(r,c,anchor,mode,maxR,maxC){
  return {r1:mode==='columns'||mode==='all'?1:Math.min(r,anchor[0]),r2:mode==='columns'||mode==='all'?maxR:Math.max(r,anchor[0]),c1:mode==='rows'||mode==='all'?1:Math.min(c,anchor[1]),c2:mode==='rows'||mode==='all'?maxC:Math.max(c,anchor[1])};
@@ -37,6 +37,27 @@ export function pasteValues(book,tab,r,c,text,maxR,maxC){
  if(r+rows.length-1>maxR||rows.some(row=>c+row.length-1>maxC))throw Error('Paste exceeds prototype worksheet extent. No changes made.');
  let edits=[];for(let i=0;i<rows.length;i++)for(let j=0;j<rows[i].length;j++){
   let raw=rows[i][j];edits.push({address:colName(c+j)+(r+i),raw:raw.startsWith('=')||raw.startsWith("'")?raw:inputValue(raw),formula:false});
+ }
+ editMany(book,tab,edits);return edits.length;
+}
+
+export function captureCells(book,tab,b){
+ const s=book.sheets[tab],height=b.r2-b.r1+1,width=b.c2-b.c1+1;
+ if(height*width>MAX_CELLS)throw Error('Selection exceeds the 30,000-cell prototype limit.');
+ // Do not copy partial merged/validated/link semantics as ordinary formatted cells.
+ const protectedSource=s.restricted.some(x=>x.r1<=b.r2&&x.r2>=b.r1&&x.c1<=b.c2&&x.c2>=b.c1);
+ if(protectedSource)throw Error('Protected source cells can be copied as values only.');
+ let cells=[];for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++){
+   let cell=s.cells.get(colName(c)+r);cells.push({raw:cell?.raw??null,formula:!!cell?.formula,style:styleIndex(s,r,c)});
+ }
+ return {r:b.r1,c:b.c1,width,height,cells};
+}
+export function pasteCells(book,tab,r,c,clip,maxR,maxC){
+ if(!clip||clip.width*clip.height>MAX_CELLS||clip.cells.length!==clip.width*clip.height)throw Error('Invalid internal clipboard.');
+ if(r+clip.height-1>maxR||c+clip.width-1>maxC)throw Error('Paste exceeds worksheet extent. No changes made.');
+ let dr=r-clip.r,dc=c-clip.c,edits=[];
+ for(let i=0;i<clip.cells.length;i++){let x=clip.cells[i],rr=r+Math.floor(i/clip.width),cc=c+i%clip.width;
+  edits.push({address:colName(cc)+rr,raw:x.formula?translateFormula(x.raw,dr,dc):x.raw,formula:x.formula,style:x.style});
  }
  editMany(book,tab,edits);return edits.length;
 }
