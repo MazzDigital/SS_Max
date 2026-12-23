@@ -1,15 +1,15 @@
-// P2.6 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v6';
+// P2.7 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v7';
 const HASHES={
- "./": "935f188c1ff0586928fc6f985b522fd67bbddc52542cd6cc8309b5eddd49e8dc",
- "index.html": "935f188c1ff0586928fc6f985b522fd67bbddc52542cd6cc8309b5eddd49e8dc",
- "style.css": "0bbf95405b21d91924771a6a8b9e46cef77a49d385341492909e3b1b0712b27a",
+ "./": "6acf7d0a5adb05185c48785eec733197438fbeff7669550c758cbca16dc65348",
+ "index.html": "6acf7d0a5adb05185c48785eec733197438fbeff7669550c758cbca16dc65348",
+ "style.css": "6b2143b7d2aa0dd335d66b0d3b147996527c0dca9921f545da8701458b6c97f9",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "3ebe4fd0a5dd81cb96c9c574be0c2823aad72ca470beba5c1dc0fa0e59200384",
- "engine.js": "81bb5309ea2c9cdc9a54aae2cb36995adcef18d73c84c3e285e28425757c8e79",
+ "app.js": "3c54ccbad3b4cfc4ddceae70f9a12cd07cea63fa7564c4e2f9132d8e09388e4c",
+ "engine.js": "90e556538446eaca5f62f1e8e9e563674a20bc0f1c45111108712257fda9fdcd",
  "clipboard.js": "f05bc6b6ab9d1004bf7ea8e19a65e541228b920aa41769dd2bcc54651a12a4ae",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
- "grid-view.js": "b89614c52e4ceb6701361338a9956a338ee6a23efc2b1abb0dc16a92e12b6137",
+ "grid-view.js": "d4868c4566a122d5394d7a61ad6ddbaeb1334b40aa45742326df222fc9ffba8c",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
  "manifest.webmanifest": "72b4c8dec0b47f2f278180be0dabb72bd1c8f84cc2e738ac41b5b4ea287340d8",
  "icon.png": "fe3c0cee3483c2debde8c04506c44775e0a89c83e42800a672601bc8f543c69c",
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P26'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P27'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

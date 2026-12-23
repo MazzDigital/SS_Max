@@ -1,30 +1,31 @@
 import {sheetGeometry,visibleRange,ensureVisible,stylePalette} from './grid-view.js';
 import {displayValue} from './formats.js';
-import {openBook,editMany,edit,exportBook,colName,coord,inputValue,prepareEditableCopy,restrictedCell} from './engine.js';
+import {openBook,editMany,edit,exportBook,colName,coord,inputValue,prepareEditableCopy,restrictedCell,styleIndex,rowLimit,colLimit,clearRange,structuralEdit} from './engine.js';
 import {bounds,selectionText,pasteValues} from './clipboard.js';
 const $=id=>document.getElementById(id),grid=$('grid'),entry=$('entry');let book=null,original=null,name='',tab=0,r=1,c=1,anchor=[1,1],rowStart=1,colStart=1,dirty=false,saveTimer=null,epoch=0,saveQueue=Promise.resolve(),lastSaved=null,lastExport=null,draft=false,inline=null,lastCellTap=null,mode='cells',clipboardWaiting=false;
-const PAGE=40,COLS=12,HEAD=30,GUTTER=56;let dbPromise,geometry=null,layoutSheet=null,layoutBook=null,palette=[],paintFrame=0,canvas=null,cellLayer=null,needsRefocus=false;
+let HEAD=30,GUTTER=56,zoom=100,layoutZoom=0,structureSource=null,structuralBusy=false;let dbPromise,geometry=null,layoutSheet=null,layoutBook=null,palette=[],paintFrame=0,canvas=null,cellLayer=null,needsRefocus=false;
 const proxy=document.createElement('textarea');proxy.className='grid-keyboard';proxy.setAttribute('aria-label','Grid keyboard and clipboard');proxy.setAttribute('inputmode','none');proxy.setAttribute('autocapitalize','off');proxy.spellcheck=false;proxy.autocomplete='off';
 function db(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{let req=indexedDB.open('ssmax-phase2',1);req.onupgradeneeded=()=>req.result.createObjectStore('work');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});return dbPromise}
 async function writeSnapshot(snapshot){let d=await db();return new Promise((resolve,reject)=>{let t=d.transaction('work','readwrite');t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||Error('Save aborted'));t.objectStore('work').put(snapshot,'active')})}
 async function readSnapshot(){let d=await db();return new Promise((resolve,reject)=>{let req=d.transaction('work','readonly').objectStore('work').get('active');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 function note(s){$('saveStatus').textContent=s}
-function message(s){$('warning').hidden=!s;$('warning').textContent=s||''}
-const sheet=()=>book?.sheets[tab],address=()=>colName(c)+r,rawText=x=>x===null||x===undefined?'':String(x),limitR=()=>Math.max(40,sheet()?.maxR||1),limitC=()=>Math.max(20,sheet()?.maxC||1);
+function message(s){$('warning').hidden=!s;$('warning').textContent=s||'';$('warningToggle').hidden=!s;$('warningToggle').textContent='Hide messages';$('warningToggle').setAttribute('aria-expanded',String(!!s))}
+$('warningToggle').onclick=()=>{let w=$('warning');w.hidden=!w.hidden;$('warningToggle').textContent=w.hidden?'Show messages':'Hide messages';$('warningToggle').setAttribute('aria-expanded',String(!w.hidden));schedulePaint()};
+const sheet=()=>book?.sheets[tab],address=()=>colName(c)+r,rawText=x=>x===null||x===undefined?'':String(x),limitR=()=>rowLimit(sheet()),limitC=()=>colLimit(sheet());
 const selectionBounds=()=>bounds(r,c,anchor,mode,limitR(),limitC());
 function selected(rr,cc){let b=selectionBounds();return rr>=b.r1&&rr<=b.r2&&cc>=b.c1&&cc<=b.c2}
 function safeFocus(target){if(!target||target.disabled)return;if(needsRefocus&&document.activeElement===target)target.blur();needsRefocus=false;try{target.focus({preventScroll:true})}catch{target.focus()}}
 function focusGrid(){if(!book)return;try{proxy.value=clipboardText()}catch{proxy.value=''}safeFocus(proxy);proxy.select();}
 function setEditing(active){$('cancel').disabled=$('editNext').disabled=!active||!book||book.blocked;}
-function headerSelect(kind,n,extend){lastCellTap=null;if(draft&&!apply())return;let oldMode=mode;mode=kind;if(kind==='columns'){r=1;c=n;if(!extend||oldMode!==kind)anchor=[1,n]}else if(kind==='rows'){r=n;c=1;if(!extend||oldMode!==kind)anchor=[n,1]}else{r=c=1;anchor=[1,1]}render();focusGrid()}
+function headerSelect(kind,n,extend){if(structuralBusy)return;lastCellTap=null;if(draft&&!apply())return;let oldMode=mode;mode=kind;if(kind==='columns'){r=1;c=n;if(!extend||oldMode!==kind)anchor=[1,n]}else if(kind==='rows'){r=n;c=1;if(!extend||oldMode!==kind)anchor=[n,1]}else{r=c=1;anchor=[1,1]}render();focusGrid()}
 function clipboardNote(text){$('clipboardStatus').textContent=text;}
 
 function ensureGrid(){
  if(!canvas){canvas=document.createElement('div');canvas.className='virtual-sheet';cellLayer=document.createElement('div');cellLayer.className='virtual-cells';canvas.append(cellLayer);grid.replaceChildren(canvas,proxy)}
  if(layoutBook!==book){palette=stylePalette(book.styleRoot,book.themeRoot);layoutBook=book}
- if(layoutSheet!==sheet()||geometry?.rows.count!==limitR()||geometry?.cols.count!==limitC()){
+ if(layoutSheet!==sheet()||geometry?.rows.count!==limitR()||geometry?.cols.count!==limitC()||layoutZoom!==zoom){
   if(layoutSheet!==sheet()){grid.scrollLeft=grid.scrollTop=0;layoutSheet=sheet()}
-  geometry=sheetGeometry(sheet().root,limitR(),limitC());canvas.style.width=(geometry.cols.total+GUTTER)+'px';canvas.style.height=(geometry.rows.total+HEAD)+'px';
+  layoutZoom=zoom;HEAD=30*zoom/100;GUTTER=56*zoom/100;geometry=sheetGeometry(sheet().root,limitR(),limitC(),zoom/100);canvas.style.fontSize=13*zoom/100+"px";canvas.style.width=(geometry.cols.total+GUTTER)+'px';canvas.style.height=(geometry.rows.total+HEAD)+'px';
  }
 }
 function revealCell(){ensureGrid();grid.scrollTop=ensureVisible(geometry.rows,r,grid.scrollTop,grid.clientHeight,HEAD);grid.scrollLeft=ensureVisible(geometry.cols,c,grid.scrollLeft,grid.clientWidth,GUTTER)}
@@ -42,7 +43,7 @@ function paintViewport(){
  const s=sheet(),b=selectionBounds(),top=grid.scrollTop,left=grid.scrollLeft,rs=visibleRange(geometry.rows,top,Math.max(1,grid.clientHeight-HEAD)),cs=visibleRange(geometry.cols,left,Math.max(1,grid.clientWidth-GUTTER)),frag=document.createDocumentFragment();
  rowStart=rs[0];colStart=cs[0];
  const make=(className,text,x,y,w,h)=>{let d=document.createElement('div');d.className=className;d.textContent=text;place(d,x,y,w,h);frag.append(d);return d};
- for(let rr=rs[0];rr<=rs[1];rr++){let h=geometry.rows.sizes[rr];if(!h)continue;let y=HEAD+geometry.rows.offsets[rr-1];for(let cc=cs[0];cc<=cs[1];cc++){let w=geometry.cols.sizes[cc];if(!w)continue;let a=colName(cc)+rr,x=s.calc.get(a),styleId=+(s.cells.get(a)?.node?.attrs.s||0),d=make('vcell',displayValue(x,book.formatXfs?.[styleId]??'General',book.date1904),GUTTER+geometry.cols.offsets[cc-1],y,w,h);d.dataset.cell=a;d.setAttribute('role','gridcell');d.classList.toggle('num',typeof x==='number');d.classList.toggle('err',typeof x==='string'&&x.startsWith('#'));d.classList.toggle('restricted',restrictedCell(s,rr,cc));d.classList.toggle('selected',rr>=b.r1&&rr<=b.r2&&cc>=b.c1&&cc<=b.c2);d.classList.toggle('active',rr===r&&cc===c);Object.assign(d.style,palette[styleId]||{});d.onclick=e=>cellClick(rr,cc,e);}}
+ for(let rr=rs[0];rr<=rs[1];rr++){let h=geometry.rows.sizes[rr];if(!h)continue;let y=HEAD+geometry.rows.offsets[rr-1];for(let cc=cs[0];cc<=cs[1];cc++){let w=geometry.cols.sizes[cc];if(!w)continue;let a=colName(cc)+rr,x=s.calc.get(a),styleId=styleIndex(s,rr,cc),d=make('vcell',displayValue(x,book.formatXfs?.[styleId]??'General',book.date1904),GUTTER+geometry.cols.offsets[cc-1],y,w,h);d.dataset.cell=a;d.setAttribute('role','gridcell');d.classList.toggle('num',typeof x==='number');d.classList.toggle('err',typeof x==='string'&&x.startsWith('#'));d.classList.toggle('restricted',restrictedCell(s,rr,cc));d.classList.toggle('selected',rr>=b.r1&&rr<=b.r2&&cc>=b.c1&&cc<=b.c2);d.classList.toggle('active',rr===r&&cc===c);Object.assign(d.style,palette[styleId]||{});if(palette[styleId]?.fontSize)d.style.fontSize=parseFloat(palette[styleId].fontSize)*zoom/100+"px";d.onclick=e=>cellClick(rr,cc,e);}}
  for(let rr=rs[0];rr<=rs[1];rr++){let h=geometry.rows.sizes[rr];if(!h)continue;let d=make('vhead vrow',String(rr),left,HEAD+geometry.rows.offsets[rr-1],GUTTER,h);d.classList.toggle('header-selected',mode==='rows'&&rr>=b.r1&&rr<=b.r2);d.onclick=e=>headerSelect('rows',rr,e.shiftKey)}
  for(let cc=cs[0];cc<=cs[1];cc++){let w=geometry.cols.sizes[cc];if(!w)continue;let d=make('vhead vcol',colName(cc),GUTTER+geometry.cols.offsets[cc-1],top,w,HEAD);d.classList.toggle('header-selected',mode==='columns'&&cc>=b.c1&&cc<=b.c2);d.onclick=e=>headerSelect('columns',cc,e.shiftKey)}
  make('vhead vcorner','',left,top,GUTTER,HEAD).onclick=()=>headerSelect('all',1,false);
@@ -59,16 +60,16 @@ function render(){
  if(!book)return;if(inline){inline.remove();inline=null}let s=sheet();
  $('book').textContent=name;$('meta').textContent=book.sheets.length+' worksheet'+(book.sheets.length===1?'':'s')+' · '+s.name+' · '+s.maxR.toLocaleString()+' × '+s.maxC+' extent';
  $('address').value=address();let cell=s.cells.get(address());entry.value=cell?.formula?cell.raw:(typeof cell?.raw==='string'&&cell.raw.startsWith('=')?"'"+cell.raw:rawText(cell?.raw));draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;
- let b=selectionBounds();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':address();
+ let b=selectionBounds();updateStructureButtons();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':b.r1===b.r2&&b.c1===b.c2?address():colName(b.c1)+b.r1+':'+colName(b.c2)+b.r2;
  entry.disabled=$('apply').disabled=$('editCell').disabled=book.blocked||restrictedCell(s,r,c);$('save').disabled=$('export').disabled=book.blocked;
- $('tabs').replaceChildren(...book.sheets.map((sh,i)=>{let b=document.createElement('button');b.textContent=sh.name;b.classList.toggle('active',tab===i);b.onclick=()=>{if(draft&&!apply())return;lastCellTap=null;tab=i;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';render();focusGrid()};return b}));
+ $('tabs').replaceChildren(...book.sheets.map((sh,i)=>{let b=document.createElement('button');b.textContent=sh.name;b.classList.toggle('active',tab===i);b.onclick=()=>{if(structuralBusy||draft&&!apply())return;lastCellTap=null;tab=i;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';render();focusGrid()};return b}));
  revealCell();paintViewport();
 }
 function restoreSaveNote(){note(dirty?'Unsaved local changes':lastSaved?'Saved locally · '+new Date(lastSaved).toLocaleTimeString():'Not saved')}
 function cancelDraft(){draft=false;render();restoreSaveNote();focusGrid()}
 function moveAfter(key,shift){select(r+(key==='Enter'?(shift?-1:1):0),c+(key==='Tab'?(shift?-1:1):0))}
 function startInline(initial=null){
- if(!book||book.blocked||restrictedCell(sheet(),r,c))return;
+ if(structuralBusy||!book||book.blocked||restrictedCell(sheet(),r,c))return;
  if(inline&&initial===null){safeFocus(inline);return}
  if(draft&&!apply())return;
  let td=grid.querySelector('[data-cell="'+address()+'"]');if(!td)return;
@@ -80,14 +81,14 @@ function startInline(initial=null){
  for(let ev of ['copy','paste','cut'])input.addEventListener(ev,e=>e.stopPropagation());
  safeFocus(input);if(initial===null)input.select();else input.setSelectionRange(input.value.length,input.value.length);
 }
-function select(rr,cc,extend=false){if(draft&&!apply()){(inline||entry).focus();return false;}r=Math.max(1,Math.min(limitR(),rr));c=Math.max(1,Math.min(limitC(),cc));mode='cells';if(!extend)anchor=[r,c];render();return true}
-function save(){if(!book||book.blocked)return Promise.resolve(false);clearTimeout(saveTimer);let e=epoch,snapshot={original,name,patches:book.sheets.map(s=>[...s.changed]),savedAt:Date.now(),exportedAt:lastExport};note(draft?'Uncommitted cell edit; saving prior changes…':'Saving local copy…');
+function select(rr,cc,extend=false){if(structuralBusy)return false;if(draft&&!apply()){(inline||entry).focus();return false;}r=Math.max(1,Math.min(limitR(),rr));c=Math.max(1,Math.min(limitC(),cc));mode='cells';if(!extend)anchor=[r,c];render();return true}
+function save(){if(structuralBusy||!book||book.blocked)return Promise.resolve(false);clearTimeout(saveTimer);let e=epoch,snapshot={original,name,patches:book.sheets.map(s=>[...s.changed]),savedAt:Date.now(),exportedAt:lastExport};note(draft?'Uncommitted cell edit; saving prior changes…':'Saving local copy…');
  let work=saveQueue.catch(()=>{}).then(()=>writeSnapshot(snapshot)).then(()=>{if(e===epoch){lastSaved=snapshot.savedAt;dirty=false;note(draft?'Uncommitted cell edit':'Saved locally · '+new Date(lastSaved).toLocaleTimeString())}return true}).catch(err=>{if(e===epoch){dirty=true;note('Save failed — edits retained');message('Local save failed: '+err.message)}return false});saveQueue=work;return work}
 function changed(){dirty=true;epoch++;note('Unsaved local changes');clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
-function apply(){if(!book||book.blocked||restrictedCell(sheet(),r,c))return false;let value=entry.value;try{edit(book,tab,address(),inputValue(value),value.startsWith('='));changed();render();focusGrid();return true}catch(e){message(e.message);(inline||entry).focus();return false}}
+function apply(){if(structuralBusy||!book||book.blocked||restrictedCell(sheet(),r,c))return false;let value=entry.value;try{edit(book,tab,address(),inputValue(value),value.startsWith('='));changed();render();focusGrid();return true}catch(e){message(e.message);(inline||entry).focus();return false}}
 async function load(bytes,filename,restored=null){
  if(draft&&!restored&&!apply())return;
- if(book&&!restored&&!confirm('Replace the current prototype workspace? Export an independent copy first if you need to retain it.'))return;
+ if(structuralBusy)return;structureSource=null;if(book&&!restored&&!confirm('Replace the current prototype workspace? Export an independent copy first if you need to retain it.'))return;
  if(dirty&&!restored){let ok=await save();if(!ok)return}
  clearTimeout(saveTimer);await saveQueue;let candidate=await openBook(bytes);book=candidate;epoch++;original=bytes;name=filename;lastCellTap=null;tab=0;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';dirty=false;lastExport=null;lastSaved=null;
  if(restored){for(let i=0;i<restored.patches.length;i++)editMany(book,i,restored.patches[i].map(([address,x])=>({address,...x})));lastSaved=restored.savedAt;lastExport=restored.exportedAt}
@@ -123,7 +124,7 @@ $('address').onkeydown=e=>{if(e.key==='Enter'&&book){try{let [rr,cc]=coord(e.tar
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 function defaultExportName(){return name.replace(/\.xlsx$/i,'').slice(0,120)+'-SSMax-test-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xlsx'}
 function exportFilename(value){let base=value.trim().replace(/\.xlsx$/i,'').trim();if(!base||base==='.'||base==='..'||/[<>:"/\\|?*\u0000-\u001f\u007f]/.test(base)||base.endsWith('.')||base.length>175)throw Error('Enter a valid file name (no slashes, reserved characters or trailing dots).');return base+'.xlsx'}
-function exportPayload(){if(!book||book.blocked)throw Error('No editable workbook');let filename=exportFilename($('exportFilename').value);if(draft&&!apply())throw Error('Complete the current edit first');let bytes=exportBook(book);return {blob:new Blob([bytes],{type:MIME}),filename}}
+function exportPayload(){if(typeof structuralBusy!=='undefined'&&structuralBusy)throw Error('Wait for the structural change to finish');if(!book||book.blocked)throw Error('No editable workbook');let filename=exportFilename($('exportFilename').value);if(draft&&!apply())throw Error('Complete the current edit first');let bytes=exportBook(book);return {blob:new Blob([bytes],{type:MIME}),filename}}
 const exportInstructions='In the system sheet, choose Save to Files (may be under More), then On My iPad or iCloud Drive. The system controls the available destinations.';
 function exportNotice(text){$('exportNotice').textContent=text||'';$('exportNotice').hidden=!text}
 function exportOpen(open){
@@ -139,20 +140,21 @@ $('shareFile').onclick=async()=>{let share=$('shareFile'),download=$('downloadFi
 function occupied(rr,cc){let a=sheet().cells.get(colName(cc)+rr);return a?.raw!==null&&a?.raw!==undefined&&a?.raw!==''}
 function jump(dr,dc){let inside=(rr,cc)=>rr>=1&&rr<=limitR()&&cc>=1&&cc<=limitC();let rr=r,cc=c,next=inside(rr+dr,cc+dc)&&occupied(rr+dr,cc+dc);if(occupied(rr,cc)&&next){while(inside(rr+dr,cc+dc)&&occupied(rr+dr,cc+dc)){rr+=dr;cc+=dc}}else{while(inside(rr+dr,cc+dc)){rr+=dr;cc+=dc;if(occupied(rr,cc))break}}return [rr,cc]}
 grid.addEventListener('keydown',e=>{
- if(!book||e.target===inline||e.isComposing)return;
+ if(!book||structuralBusy||e.target===inline||e.isComposing)return;
  let dir={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}[e.key],mod=e.metaKey||e.ctrlKey,key=e.key.toLowerCase();
- if(mod&&key==='c'){if(navigator.clipboard?.writeText){e.preventDefault();copySelection()}else {try{proxy.value=clipboardText();proxy.select()}catch(err){e.preventDefault();clipboardNote(err.message)}}return}
+ if(mod&&key==='x'&&mode==='columns'){e.preventDefault();rememberColumns('move');return}
+ if(mod&&key==='c'){if(mode==='columns')rememberColumns('copy',true);if(navigator.clipboard?.writeText){e.preventDefault();copySelection()}else {try{proxy.value=clipboardText();proxy.select()}catch(err){e.preventDefault();clipboardNote(err.message)}}return}
  if(mod&&key==='v'){clipboardWaiting=true;setTimeout(()=>{if(clipboardWaiting){clipboardWaiting=false;clipboardNote('If paste did not occur, use Paste values.')}},700);return}
  if(e.ctrlKey&&e.code==='Space'){e.preventDefault();headerSelect('columns',c,false);return}
  if(e.shiftKey&&e.code==='Space'){e.preventDefault();headerSelect('rows',r,false);return}
  if(dir){lastCellTap=null;e.preventDefault();let [dr,dc]=dir;let pos=mod?jump(dr,dc):[r+dr,c+dc];if(e.shiftKey&&mode==='columns'&&dc){headerSelect('columns',Math.max(1,Math.min(limitC(),pos[1])),true)}else if(e.shiftKey&&mode==='rows'&&dr){headerSelect('rows',Math.max(1,Math.min(limitR(),pos[0])),true)}else select(...pos,e.shiftKey);focusGrid()}
  else if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();select(r+(e.key==='Enter'?(e.shiftKey?-1:1):0),c+(e.key==='Tab'?(e.shiftKey?-1:1):0));focusGrid()}
- else if(!book.blocked&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();try{edit(book,tab,address(),null,false);changed();render();focusGrid()}catch(err){clipboardNote(err.message)}}
+ else if(!book.blocked&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();clearSelected()}
  else if(!book.blocked&&e.key==='F2'){e.preventDefault();startInline()}
  else if(!book.blocked&&!mod&&e.key.length===1){e.preventDefault();startInline(e.key)}
 });
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&book){e.preventDefault();if(!draft||apply())save()}});
-function clipboardText(){return selectionText(sheet(),selectionBounds())}
+function clipboardText(){let b=selectionBounds();if(mode==='columns')b.r2=Math.max(40,sheet().maxR);if(mode==='rows')b.c2=Math.max(20,sheet().maxC);return selectionText(sheet(),b)}
 let clipDestination=null;
 function closeClip(){ $('clipPanel').hidden=true;$('copy').setAttribute('aria-expanded','false');$('paste').setAttribute('aria-expanded','false'); }
 function showClip(kind,text=''){
@@ -161,19 +163,59 @@ function showClip(kind,text=''){
  $('clipApply').hidden=kind==='copy';$('clipText').readOnly=kind==='copy';$('clipText').value=text;$('clipText').focus();if(kind==='copy')$('clipText').select()
 }
 async function copySelection(){
- if(!book)return;let text;try{text=clipboardText()}catch(e){clipboardNote(e.message);return}
+ if(!book)return;if(mode==='columns')rememberColumns('copy',true);let text;try{text=clipboardText()}catch(e){clipboardNote(e.message);return}
  if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);clipboardNote('Copied values');return}catch{}}
  showClip('copy',text);clipboardNote('Use the clipboard text box to copy.');
 }
-function pasteText(text){if(!book||book.blocked)return false;try{if(draft&&!apply())return false;let b=selectionBounds();let n=pasteValues(book,tab,b.r1,b.c1,text,limitR(),limitC());changed();render();focusGrid();clipboardNote('Pasted '+n+' cell'+(n===1?'':'s'));return true}catch(e){clipboardNote(e.message);return false}}
+function pasteText(text){if(structuralBusy||!book||book.blocked)return false;try{if(draft&&!apply())return false;let b=selectionBounds();let n=pasteValues(book,tab,b.r1,b.c1,text,limitR(),limitC());changed();render();focusGrid();clipboardNote('Pasted '+n+' cell'+(n===1?'':'s'));return true}catch(e){clipboardNote(e.message);return false}}
 function gridTarget(e){return e.target===proxy||e.target===grid}
-document.addEventListener('copy',e=>{if(!book||!gridTarget(e)||!e.clipboardData)return;try{e.clipboardData.setData('text/plain',clipboardText());e.preventDefault();clipboardNote('Copied values')}catch(err){e.preventDefault();clipboardNote(err.message)}},true);
+document.addEventListener('copy',e=>{if(!book||!gridTarget(e)||!e.clipboardData)return;try{if(mode==='columns')rememberColumns('copy',true);e.clipboardData.setData('text/plain',clipboardText());e.preventDefault();clipboardNote('Copied values')}catch(err){e.preventDefault();clipboardNote(err.message)}},true);
 document.addEventListener('paste',e=>{if(!book||book.blocked||!gridTarget(e)||!e.clipboardData)return;clipboardWaiting=false;e.preventDefault();let text=e.clipboardData.getData('text/plain');if(text===''&&!Array.from(e.clipboardData.types||[]).includes('text/plain')){clipboardNote('Clipboard has no text. Use Paste values to try again.');return}pasteText(text)},true);
 proxy.addEventListener('input',e=>{let text=proxy.value;proxy.value='';if(clipboardWaiting||e.inputType==='insertFromPaste'){clipboardWaiting=false;if(text)pasteText(text)}else if(text&&!book.blocked)startInline(text)});
 $('copy').onclick=copySelection;$('paste').onclick=()=>{if(!book||book.blocked)return;if(draft&&!apply())return;showClip('paste')};
 $('clipClose').onclick=()=>{closeClip();focusGrid()};$('clipApply').onclick=()=>{let t=$('clipText').value;if(!clipDestination||clipDestination.book!==book||clipDestination.tab!==tab||clipDestination.r!==r||clipDestination.c!==c||clipDestination.mode!==mode||clipDestination.anchor.join()!==anchor.join()){clipboardNote('Selection changed. Close this box and choose Paste values again.');return}if(t&&pasteText(t))closeClip();else if(!t)clipboardNote('Paste text into the box first.')};
 $('prev').onclick=()=>grid.scrollBy(0,-grid.clientHeight+HEAD);$('next').onclick=()=>grid.scrollBy(0,grid.clientHeight-HEAD);$('left').onclick=()=>grid.scrollBy(-grid.clientWidth+GUTTER,0);$('right').onclick=()=>grid.scrollBy(grid.clientWidth-GUTTER,0);
 window.addEventListener('beforeunload',e=>{if(dirty||draft){e.preventDefault();e.returnValue=''}});
+function updateStructureButtons(){
+ const enabled=!!book&&!book.blocked&&!structuralBusy;
+ $('clearCells').disabled=!enabled;
+ $('structureMenu').disabled=!enabled;
+ for(const id of ['insertAxis','deleteAxis'])$(id).disabled=!enabled||!['columns','rows'].includes(mode);
+ $('copyColumns').disabled=$('cutColumns').disabled=!enabled||mode!=='columns';
+ $('insertSource').disabled=!enabled||mode!=='columns'||!structureSource||structureSource.book!==book||structureSource.tab!==tab||structureSource.epoch!==epoch;
+ $('sourceStatus').textContent=structureSource?(structureSource.kind==='move'?'Cut pending: ':'Copied: ')+colName(structureSource.first)+':'+colName(structureSource.first+structureSource.count-1)+' (same sheet)':'Select a column or row header.';
+ $('insertSource').textContent=structureSource?.kind==='move'?'Insert cut columns':'Insert copied columns';
+}
+function clearSelected(){
+ if(!book||book.blocked||structuralBusy)return;
+ if(draft&&!apply())return;
+ try{let b=selectionBounds(),n=clearRange(book,tab,b);if(n)changed();render();focusGrid();clipboardNote('Cleared '+n+' cell(s); formatting retained.')}catch(e){clipboardNote(e.message)}
+}
+function rememberColumns(kind,quiet=false){
+ if(!book||book.blocked||mode!=='columns'||structuralBusy)return;
+ const b=selectionBounds();structureSource={book,tab,epoch,first:b.c1,count:b.c2-b.c1+1,kind};updateStructureButtons();
+ if(!quiet){$('structurePanel').hidden=false;clipboardNote(kind==='move'?'Columns marked for move; nothing removed yet.':'Columns copied for insertion.')}
+}
+async function structure(kind){
+ if(!book||book.blocked||structuralBusy||!['columns','rows'].includes(mode))return;
+ let b=selectionBounds(),axis=mode==='columns'?'column':'row',at=axis==='column'?b.c1:b.r1,count=axis==='column'?b.c2-b.c1+1:b.r2-b.r1+1,source;
+ if(kind==='source'){if(!structureSource||structureSource.book!==book||structureSource.tab!==tab||structureSource.epoch!==epoch){clipboardNote('Copy or cut the source columns again.');return}kind=structureSource.kind;count=structureSource.count;source=structureSource.first}
+ if(!confirm((kind==='delete'?'Delete ':kind==='move'?'Move ':kind==='copy'?'Insert copied ':'Insert ')+count+' '+axis+'(s) '+(kind==='delete'?'starting at ':'before ')+(axis==='column'?colName(at):at)+'? The original XLSX file is unchanged.'))return;
+ if(draft&&!apply())return;
+ let prev=book,oldEpoch=epoch,oldTab=tab;structuralBusy=true;updateStructureButtons();note('Checking structural change…');
+ try{let result=await structuralEdit(prev,oldTab,{axis,kind,at,count,source});
+  if(book!==prev||epoch!==oldEpoch||tab!==oldTab)throw Error('Workbook changed during operation; try again.');
+  clearTimeout(saveTimer);await saveQueue;book=result.book;original=result.bytes;structureSource=null;
+  mode=axis==='column'?'columns':'rows';r=axis==='row'?result.destination:1;c=axis==='column'?result.destination:1;anchor=[r,c];
+  structuralBusy=false;changed();render();focusGrid();clipboardNote('Structural change completed. Save or export a new copy.');
+  await save();
+ }catch(e){restoreSaveNote();clipboardNote(e.message);message('Structural change refused: '+e.message)}finally{structuralBusy=false;updateStructureButtons();if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}}
+}
+$('clearCells').onclick=clearSelected;
+$('structureMenu').onclick=()=>{$('structurePanel').hidden=!$('structurePanel').hidden;updateStructureButtons()};
+$('insertAxis').onclick=()=>structure('insert');$('deleteAxis').onclick=()=>structure('delete');
+$('copyColumns').onclick=()=>rememberColumns('copy');$('cutColumns').onclick=()=>rememberColumns('move');$('insertSource').onclick=()=>structure('source');
+$('zoom').oninput=()=>{if(!book||structuralBusy){$('zoom').value=zoom;return;}if(draft&&!apply())return;zoom=+$('zoom').value;$('zoomValue').textContent=zoom+'%';render();};
 async function init(){try{let snapshot=await readSnapshot();if(snapshot)await load(snapshot.original,snapshot.name,snapshot)}catch(e){message('Recovery unavailable: '+e.message)}
  startCache();
 }
@@ -188,7 +230,7 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_P26'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_P27'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';

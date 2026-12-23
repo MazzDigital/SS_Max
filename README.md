@@ -1,14 +1,14 @@
-# SS_Max — Phase 2 feasibility prototype (P2.6)
+# SS_Max — Phase 2 feasibility prototype (P2.7)
 December 23, 2026. NOT a production app. Use synthetic or independent private test copies only.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8774/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8775/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
 ## GitHub Pages update (iPad retest)
-Use existing MazzDigital/SS_Max repository. Upload the extracted P2.6 root files to the same root; replace existing filenames and add grid-view.js (required). Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.6 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+Use existing MazzDigital/SS_Max repository. Upload the extracted P2.7 root files to the same root; replace existing filenames and retain grid-view.js (required). Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.7 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -45,3 +45,9 @@ Open a private duplicate on the iPad. When obsolete workbook links or names bloc
 
 ## P2.6 — iPad interface
 Continuous two-axis scrolling renders only visible cells plus a small margin. Existing address and command-arrow navigation remains. Common imported static fill/font colors, bold, italic, underline, font size, basic cell borders and row/column dimensions are displayed approximately; no new style-editing features. Existing merged/validated/hyperlinked ranges remain protected. Select and type, double-tap, or use the explicit Edit cell button. On app return the keyboard focus is reset so a deliberate tap can restore it. Existing database schema and export engine are unchanged. Browser/device behavior is unqualified until tested on iPad. Download/export a separate backup before updating; never upload your financial workbook.
+
+
+## P2.7 — Budget structural operations and expanded viewport
+Test on a duplicate only. The grid exposes at least 15,000 rows and 256 columns per worksheet, with extra capacity for imported extents. The saved worksheet dimension grows only as needed; visual zoom 50–200% does not alter exported formatting. Range selection is shaded; Delete/Backspace or Clear cells clears stored values/formulas atomically and preserves existing styles. Whole-column values clipboard spans the used extent (minimum 40 rows), not all virtual blank rows.
+Select column/row headers, then Rows / columns. Insert blank adds before the first selected heading; Delete selected removes selected headings following confirmation. For inserting copied columns, select source columns, choose Copy columns for insert or Cmd+C, select destination column on same sheet, then choose Insert copied columns. For moving, choose Cut columns for insert or Cmd+X, then select destination and Insert cut columns. Source remains in place until successful move. Copy preserves cell formulas/styles and column metadata; supported relative/absolute references are translated; moved cells keep references to the corresponding logical cells. Copy/move across sheets is not supported; normal clipboard remains values only. Source selection expires after a workbook edit. Structural change is checked on a detached candidate, then automatically checkpointed; original file remains untouched. Single operations limited to 256 rows/columns. Deletion of directly referenced cells and movement splitting a referenced range are refused. Sheets with merged/validated/hyperlinked regions, filters, frozen panes or unsupported metadata are refused for structural changes; simple print areas are remapped. Only supported same-sheet formula grammar is handled. Structural edits do not support undo yet; export independent backups before testing.
+Compatibility messages can be collapsed. Zoom is session-only. Browser executable unavailable in developer environment; actual device and Excel tests remain pending.

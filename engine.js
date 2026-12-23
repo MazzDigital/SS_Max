@@ -145,14 +145,20 @@ export async function openBook(buffer){
 export function editMany(book,index,edits){
  if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];
  // Validate every destination and formula before touching the model.
- let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(restrictedCell(s,r,c))throw Error('This cell belongs to a preserved merged, validated or linked region; editing is locked.');if(r>Math.max(40,s.maxR)||c>Math.max(20,s.maxC))throw Error('Outside prototype editing extent');
+ let checked=edits.map(({address,raw,formula})=>{let [r,c]=coord(address);if(restrictedCell(s,r,c))throw Error('This cell belongs to a preserved merged, validated or linked region; editing is locked.');if(r>rowLimit(s)||c>colLimit(s))throw Error('Outside prototype editing extent');
  if(formula){try{formulaEval(raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))throw Error('Only basic arithmetic, SUM, AVERAGE and same-sheet references supported')}}
  return {address,raw,formula,r,c}});
  for(let {address,raw,formula,r,c} of checked){let old=s.cells.get(address);s.cells.set(address,{raw,formula,node:old?.node});s.changed.set(address,{raw,formula});s.maxR=Math.max(s.maxR,r);s.maxC=Math.max(s.maxC,c)}
  s.calc=calculate(s.cells);
 }
 export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){editMany(book,index,[{address,raw,formula}])}
-function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){n=el('c',{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}return n}
+export function styleIndex(s,r,c){
+ const cell=s.cells.get(colName(c)+r);if(cell?.node)return +(cell.node.attrs.s||0);
+ const row=s.rowMap.get(r);if(row?.attrs.customFormat==='1'&&row.attrs.s!==undefined)return +row.attrs.s;
+ const column=kids(one(s.root,'cols'),'col').find(n=>c>=+n.attrs.min&&c<=+n.attrs.max);
+ return +(column?.attrs.style||0);
+}
+function ensureNode(s,a){let [r,c]=coord(a),row=s.rowMap.get(r);if(!row){row=el('row',{r:String(r)});let children=s.data.children,i=children.findIndex(x=>x.name&&local(x)==='row'&&+x.attrs.r>r);if(i<0)children.push(row);else children.splice(i,0,row);s.rowMap.set(r,row)}let cell=s.cells.get(a),n=cell.node;if(!n){let st=styleIndex(s,r,c);n=el('c',st?{r:a,s:String(st)}:{r:a});let i=row.children.findIndex(x=>x.name&&local(x)==='c'&&coord(x.attrs.r)[1]>c);if(i<0)row.children.push(n);else row.children.splice(i,0,n);cell.node=n}return n}
 function setContent(n,raw,formula,computed){
  n.children=n.children.filter(x=>!x.name||!['f','v','is'].includes(local(x)));delete n.attrs.t;
  const put=(name,t)=>n.children.unshift(el(name,{},[{text:String(t)}]));
@@ -168,4 +174,125 @@ export function exportBook(book){
   let calc=one(book.wb,'calcPr');if(calc){calc.attrs.fullCalcOnLoad='1';calc.attrs.forceFullCalc='1';calc.attrs.calcMode='auto';out.set('xl/workbook.xml',encode(book.wb))}
  }
  return zipStored(out);
+}
+
+// The viewport is independent of the stored worksheet dimension.
+export const rowLimit=s=>Math.min(1048576,Math.max(15000,(s?.maxR||1)+100));
+export const colLimit=s=>Math.min(16384,Math.max(256,(s?.maxC||1)+32));
+export function clearRange(book,index,b){
+ const s=book.sheets[index]; if(book.blocked)throw Error('Read-only workbook');
+ if(s.restricted.some(x=>x.r1<=b.r2&&x.r2>=b.r1&&x.c1<=b.c2&&x.c2>=b.c1))throw Error('Selection contains protected cells. No cells cleared.');
+ const edits=[];for(const [address,x] of s.cells){let [r,c]=coord(address);if(r>=b.r1&&r<=b.r2&&c>=b.c1&&c<=b.c2&&x.raw!==null)edits.push({address,raw:null,formula:false})}
+ editMany(book,index,edits);return edits.length;
+}
+
+// Structural edits are transactional on a detached XLSX candidate. This narrow
+// subset refuses ambiguous ranges and unsupported metadata rather than guessing.
+function refParts(a){let m=/^(\$?)([A-Z]{1,3})(\$?)([1-9]\d*)$/i.exec(a);if(!m)throw Error('Unsupported cell reference');let [r,c]=coord(normalize(a));return {r,c,ac:m[1],ar:m[3]}}
+function refText(x){if(x.r<1||x.c<1||x.r>1048576||x.c>16384)throw Error('Operation would produce an invalid reference');return x.ac+colName(x.c)+x.ar+x.r}
+function rewriteFormula(f,oneRef,rangeRef){
+ const ts=tokens(f),out=[];
+ for(let i=0;i<ts.length;i++){
+  const t=ts[i];if(/^\$?[a-z]{1,3}\$?[1-9]\d*$/i.test(t)){
+   if(ts[i+1]===':'){let a=refParts(t),b=refParts(ts[i+2]||''),[x,y]=rangeRef(a,b);out.push(refText(x),':',refText(y));i+=2}
+   else out.push(refText(oneRef(refParts(t))));
+  }else out.push(t);
+ }return '='+out.join('');
+}
+function transformPlan(op,axis){
+ const {kind,at,count=1,source}=op,cap=axis==='c'?16384:1048576;
+ if(!['insert','delete','copy','move'].includes(kind)||!Number.isInteger(at)||!Number.isInteger(count)||at<1||count<1||at+count-1>cap||count>256)throw Error('Invalid structural selection (maximum 256 at a time)');
+ if(['copy','move'].includes(kind)&&(!Number.isInteger(source)||source<1||source+count-1>cap||axis!=='c'))throw Error('Select valid source columns first');
+ if(['copy','move'].includes(kind)&&at>source&&at<=source+count-1)throw Error('Destination lies inside the source columns');
+ let dest=kind==='move'&&at>source?at-count:at;
+ if(kind==='move'&&(at===source||at===source+count))throw Error('Columns are already at that position');
+ const map=n=>{
+  if(kind==='insert'||kind==='copy')return n>=at?n+count:n;
+  if(kind==='delete')return n>=at&&n<at+count?null:n>=at+count?n-count:n;
+  if(n>=source&&n<source+count)return dest+n-source;
+  const k=n>=source+count?n-count:n;return k>=dest?k+count:k;
+ };
+ const single=x=>{let n=map(x[axis]);if(n===null)throw Error('A formula or named range directly refers to a deleted cell. No changes made.');return {...x,[axis]:n}};
+ const range=(a,b)=>{
+  let lo=Math.min(a[axis],b[axis]),hi=Math.max(a[axis],b[axis]),first,last;
+  if(kind==='delete'){if(lo>=at&&hi<at+count)throw Error('A referenced range would be deleted. No changes made.');first=map(lo)??at;last=map(hi)??at-1}
+  else if(kind==='move'){let min=Infinity,max=-Infinity;for(let i=lo;i<=hi;i++){let v=map(i);min=Math.min(min,v);max=Math.max(max,v)}if(max-min!==hi-lo)throw Error('Moving these columns would split a formula range. No changes made.');first=min;last=max}
+  else {first=map(lo);last=map(hi)}
+  return [{...a,[axis]:a[axis]<=b[axis]?first:last},{...b,[axis]:a[axis]<=b[axis]?last:first}];
+ };
+ return {map,single,range,dest,cap};
+}
+function mappedRange(ref,p){let bits=ref.split(':');if(bits.length===1)return refText(p.single(refParts(bits[0])));if(bits.length!==2)throw Error('Unsupported range metadata');return p.range(refParts(bits[0]),refParts(bits[1])).map(refText).join(':')}
+function formulaNode(n,f){let fn=one(n,'f');if(fn){fn.children=[{text:f.slice(1)}];let v=one(n,'v');if(v)v.children=[]}}
+function rectHas(x,axis,lo,hi){return axis==='c'?x.c1<=hi&&x.c2>=lo:x.r1<=hi&&x.r2>=lo}
+export async function structuralEdit(book,index,op){
+ if(book.blocked)throw Error('Read-only workbook');
+ const axis=op.axis==='row'?'r':'c',p=transformPlan(op,axis),{kind,at,count=1,source}=op;
+ // Serialize current edits, import into a private detached model; only return
+ // verified bytes when all operations succeed. Live workbook is not replaced.
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index];
+ if(!s||candidate.blocked)throw Error('Workbook cannot be structurally edited');
+ // Preserve complex features: never shift their coordinates without support.
+ if(s.restricted.length)throw Error('This worksheet contains merged, validated or linked ranges. Structural edits are not yet supported on it.');
+ const allowed=new Set(['sheetPr','dimension','sheetViews','sheetFormatPr','cols','sheetData','pageMargins','pageSetup','printOptions','headerFooter']);
+ for(const n of s.root.children)if(n.name&&!allowed.has(local(n)))throw Error('Structural edits not supported with '+local(n)+' on this worksheet.');
+ const views=one(s.root,'sheetViews');
+ if(kids(views,'sheetView').some(v=>one(v,'pane')))throw Error('Structural edits with frozen/split panes are not yet supported.');
+ // Other sheets may carry validation references or named indirect dependencies.
+ const sheetName=s.name.toLowerCase(),qualified=x=>x.toLowerCase().includes(sheetName+'!')||x.toLowerCase().includes("'"+sheetName.replaceAll("'","''")+"'!");
+ for(const sh of candidate.sheets){for(let v of kids(one(sh.root,'dataValidations'),'dataValidation'))for(let n of [...kids(v,'formula1'),...kids(v,'formula2')])if(qualified(txt(n))||/INDIRECT\s*\(/i.test(txt(n)))throw Error('A validation rule may depend on this worksheet. No changes made.')}
+ for(const n of kids(one(candidate.wb,'definedNames'),'definedName')){
+  let raw=txt(n),localId=n.attrs.localSheetId,targets=qualified(raw)||String(localId)===String(index);
+  if(!targets){if(localId===undefined&&!raw.includes('!'))throw Error('Unqualified workbook name may depend on this sheet.');continue}
+  // Simple Excel print areas are safe to update. Other names can carry formulas.
+  if(n.attrs.name!=='_xlnm.Print_Area')throw Error('A defined name depends on this worksheet. Structural edit refused.');
+  let m=/^((?:'[^']*(?:''[^']*)*'|[^!]+)!)((?:\$?[A-Z]{1,3}\$?[1-9]\d*)(?::\$?[A-Z]{1,3}\$?[1-9]\d*)?)$/i.exec(raw);
+  if(!m||!qualified(raw))throw Error('Unsupported print area.');n.children=[{text:m[1]+mappedRange(m[2],p)}];
+ }
+ const max=axis==='c'?s.maxC:s.maxR;
+ if((kind==='insert'||kind==='copy')&&Math.max(max+count,at+count-1)>p.cap)throw Error('Insertion exceeds Excel worksheet capacity');
+ // Calculate all formula replacements up front including stationary cells.
+ const rows=kids(s.data,'row'),saved=[];
+ for(const row of rows)for(const n of kids(row,'c')){
+  const [r,c]=coord(n.attrs.r),v=axis==='c'?c:r,newV=p.map(v);if(newV===null)continue;
+  let cell=s.cells.get(n.attrs.r),f=cell?.formula?rewriteFormula(cell.raw,p.single,p.range):null;
+  saved.push({n,r,c,newV,f});
+ }
+ // Change dimensions and column definitions, preserving complete XML attributes.
+ if(axis==='c'){
+  let cols=one(s.root,'cols');
+  if(cols){
+   let old=kids(cols,'col'),m=new Map();
+   for(const n of old)for(let i=+n.attrs.min;i<=+n.attrs.max;i++){let k=p.map(i);if(k===null)continue;if(k>p.cap)continue; m.set(k,{...n.attrs})}
+   if(kind==='copy')for(const n of old)for(let i=Math.max(source,+n.attrs.min);i<=Math.min(source+count-1,+n.attrs.max);i++)m.set(at+i-source,{...n.attrs});
+   const segments=[];
+   for(const [k,a] of [...m].sort((a,b)=>a[0]-b[0])){let attrs={...a};delete attrs.min;delete attrs.max;let signature=JSON.stringify(attrs),prev=segments.at(-1);if(prev&&prev.signature===signature&&prev.last===k-1)prev.last=k;else segments.push({first:k,last:k,attrs,signature})}
+   cols.children=segments.map(x=>el('col',{...x.attrs,min:String(x.first),max:String(x.last)}));
+  }
+  for(const row of rows){row.children=row.children.filter(n=>local(n)!=='c');delete row.attrs.spans}
+  for(const item of saved){
+   let {n,r,c,newV,f}=item,row=s.rowMap.get(r);n.attrs.r=colName(newV)+r;if(f)formulaNode(n,f);row.children.push(n);
+   if(kind==='copy'&&c>=source&&c<source+count){let target=at+c-source,copy=structuredClone(n);copy.attrs.r=colName(target)+r;
+    if(f){let relative=x=>({...x,c:x.ac?x.c:x.c+target-newV});formulaNode(copy,rewriteFormula(f,relative,(a,b)=>[relative(a),relative(b)]))}
+    row.children.push(copy);
+   }
+  }
+  for(const row of rows){row.children.sort((a,b)=>local(a)==='c'&&local(b)==='c'?coord(a.attrs.r)[1]-coord(b.attrs.r)[1]:local(a)==='c'?-1:local(b)==='c'?1:0)}
+ }else{
+  const keep=[];
+  for(const row of rows){let k=p.map(+row.attrs.r);if(k===null)continue;row.attrs.r=String(k);delete row.attrs.spans;keep.push(row)}
+  for(const {n,c,newV,f} of saved){n.attrs.r=colName(c)+newV;if(f)formulaNode(n,f)}
+  s.data.children=[...keep.sort((a,b)=>+a.attrs.r-+b.attrs.r)];
+ }
+ for(const v of kids(views,'sheetView')){delete v.attrs.topLeftCell;for(const sel of kids(v,'selection')){sel.attrs.activeCell='A1';sel.attrs.sqref='A1';delete sel.attrs.activeCellId}}
+ let dimension=one(s.root,'dimension'),newMax=kind==='insert'||kind==='copy'?Math.max(max+count,at+count-1):kind==='delete'?Math.max(1,max-Math.max(0,Math.min(count,max-at+1))):Math.max(max,p.dest+count-1);
+ if(dimension)dimension.attrs.ref='A1:'+colName(axis==='c'?newMax:s.maxC)+(axis==='r'?newMax:s.maxR);
+ let entries=new Map(candidate.entries);entries.set(s.p,encode(s.root));entries.set('xl/workbook.xml',encode(candidate.wb));
+ let fresh=await openBook(zipStored(entries));if(fresh.blocked)throw Error('Structural result is incompatible. No changes made.');
+ // Recompute every formula on changed sheet, remove calc chain and set recalc.
+ let sh=fresh.sheets[index];for(const [a,c] of sh.cells)if(c.formula)sh.changed.set(a,{raw:c.raw,formula:true});
+ // Force serialization even without formulas; preserve blank dimensions.
+ if(!sh.changed.size)sh.changed.set('__structure__',{raw:null,formula:false});
+ const bytes=exportBook(fresh),verified=await openBook(bytes);if(verified.blocked)throw Error('Structural verification failed.');
+ return {bytes,book:verified,destination:p.dest};
 }

@@ -12,11 +12,11 @@ export function axis(count,defaults,ranges){
 export function indexAt(a,pos){pos=clamp(pos,0,Math.max(0,a.total-0.001));let lo=1,hi=a.count;while(lo<hi){let m=(lo+hi)>>1;if(a.offsets[m]<=pos)lo=m+1;else hi=m}return lo}
 export function visibleRange(a,scroll,viewport,overscan=100){return [indexAt(a,Math.max(0,scroll-overscan)),indexAt(a,scroll+viewport+overscan)]}
 export function ensureVisible(a,i,scroll,size,header){const start=a.offsets[i-1],end=a.offsets[i];const view=Math.max(1,size-header);if(start<scroll)return start;if(end>scroll+view)return end-start>view?start:Math.max(0,end-view);return scroll}
-export function sheetGeometry(root,rows,cols){
+export function sheetGeometry(root,rows,cols,scale=1){
  const fmt=one(root,'sheetFormatPr')?.attrs||{},defH=clamp(numeric(fmt.defaultRowHeight,15)*4/3,18,600),defW=clamp(numeric(fmt.defaultColWidth,12)*7+5,24,800);
  const rowRanges=kids(one(root,'sheetData'),'row').filter(n=>n.attrs.ht!==undefined||yes(n.attrs.hidden)).map(n=>({first:+n.attrs.r,last:+n.attrs.r,size:yes(n.attrs.hidden)?0:clamp(numeric(n.attrs.ht,15)*4/3,12,600)}));
  const colRanges=kids(one(root,'cols'),'col').map(n=>({first:+n.attrs.min,last:+n.attrs.max,size:yes(n.attrs.hidden)?0:clamp(numeric(n.attrs.width,12)*7+5,16,800)}));
- return {rows:axis(rows,defH,rowRanges),cols:axis(cols,defW,colRanges)};
+ return {rows:axis(rows,defH*scale,rowRanges.map(x=>({...x,size:x.size*scale}))),cols:axis(cols,defW*scale,colRanges.map(x=>({...x,size:x.size*scale})))};
 }
 const indexed=['000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','800000','008000','000080','808000','800080','008080','C0C0C0','808080','9999FF','993366','FFFFCC','CCFFFF','660066','FF8080','0066CC','CCCCFF','000080','FF00FF','FFFF00','00FFFF','800080','800000','008080','0000FF','00CCFF','CCFFFF','CCFFCC','FFFF99','99CCFF','FF99CC','CC99FF','FFCC99','3366FF','33CCCC','99CC00','FFCC00','FF9900','FF6600','666699','969696','003366','339966','003300','333300','993300','993366','333399','333333'];
 const themeKeys=['lt1','dk1','lt2','dk2','accent1','accent2','accent3','accent4','accent5','accent6','hlink','folHlink'];
