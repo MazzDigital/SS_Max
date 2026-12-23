@@ -1,14 +1,14 @@
-# SS_Max — Phase 2 feasibility prototype (P2.5)
-December 22, 2026. NOT a production app. Use synthetic test workbooks only.
+# SS_Max — Phase 2 feasibility prototype (P2.6)
+December 23, 2026. NOT a production app. Use synthetic or independent private test copies only.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8773/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8774/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
-## GitHub Pages update (only after local testing)
-Use existing MazzDigital/SS_Max repository. Upload the extracted P2.5 contents to the same root; replace existing filenames and add the new compatibility test. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.5 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+## GitHub Pages update (iPad retest)
+Use existing MazzDigital/SS_Max repository. Upload the extracted P2.6 root files to the same root; replace existing filenames and add grid-view.js (required). Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.6 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -42,3 +42,6 @@ December 23, 2026. After an iPadOS update, the installed Home Screen app showed 
 
 ## P2.5 — Local editable-copy compatibility
 Open a private duplicate on the iPad. When obsolete workbook links or names block editing, tap Prepare editable copy and confirm. The tool scans formulas, defined names and validation expressions for potential dependencies; if an unsafe dependency or other remaining blocker is found, it refuses the copy and explains why. Otherwise it removes stale external workbook metadata and unused broken names from a new local workspace named -SSMax-Copy.xlsx. Original is not overwritten. The new copy can be exported under a separate name. External hyperlinks remain inert in SS_Max and are preserved in XLSX. Merged, validated and hyperlinked cell ranges are preserved and locked against editing/paste/deletion; ordinary cells can be edited. Full merged/validation UI and rule enforcement still pending. Other blockers (protected sheets, conditional formatting, unknown package parts, unsupported formulas) remain. P2.5 also attempts offline readiness verification via an existing worker before network registration. Continuous scroll and color/style rendering are not included in this release. Never upload the private workbook.
+
+## P2.6 — iPad interface
+Continuous two-axis scrolling renders only visible cells plus a small margin. Existing address and command-arrow navigation remains. Common imported static fill/font colors, bold, italic, underline, font size, basic cell borders and row/column dimensions are displayed approximately; no new style-editing features. Existing merged/validated/hyperlinked ranges remain protected. Select and type, double-tap, or use the explicit Edit cell button. On app return the keyboard focus is reset so a deliberate tap can restore it. Existing database schema and export engine are unchanged. Browser/device behavior is unqualified until tested on iPad. Download/export a separate backup before updating; never upload your financial workbook.

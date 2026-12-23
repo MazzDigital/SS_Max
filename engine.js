@@ -140,7 +140,7 @@ export async function openBook(buffer){
   sheets.push({name,p,root,data,cells,rowMap,maxR,maxC,changed:new Map(),restricted,calc:calculate(cells)});
  }
  if(!sheets.length)throw Error('No worksheets');
- return {entries,wb,sheets,formatXfs,date1904,blocked,warnings:[...new Set(warnings)],notices:[...new Set(notices)]};
+ return {entries,wb,sheets,formatXfs,date1904,styleRoot,themeRoot:entries.has('xl/theme/theme1.xml')?get('xl/theme/theme1.xml'):null,blocked,warnings:[...new Set(warnings)],notices:[...new Set(notices)]};
 }
 export function editMany(book,index,edits){
  if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];

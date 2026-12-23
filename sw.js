@@ -1,14 +1,15 @@
-// P2.5 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v5';
+// P2.6 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v6';
 const HASHES={
- "./": "f088a3979a8cde52f3b3a3cc635f2f1074d33c8b93c8a6546c3fe592583f4757",
- "index.html": "f088a3979a8cde52f3b3a3cc635f2f1074d33c8b93c8a6546c3fe592583f4757",
- "style.css": "cdc32902c5b90bb9806a85a0785255e869aa578312e612282433b1d25bb84c2d",
+ "./": "935f188c1ff0586928fc6f985b522fd67bbddc52542cd6cc8309b5eddd49e8dc",
+ "index.html": "935f188c1ff0586928fc6f985b522fd67bbddc52542cd6cc8309b5eddd49e8dc",
+ "style.css": "0bbf95405b21d91924771a6a8b9e46cef77a49d385341492909e3b1b0712b27a",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "43916169b76fa884114ae6c8795be1f349da315ec9ec5a5250ed2c2c516b8d65",
- "engine.js": "32ca3a95a8710b2226d902cb81fb9b08061d73d2bd748dc7a2f03f6658319f18",
+ "app.js": "3ebe4fd0a5dd81cb96c9c574be0c2823aad72ca470beba5c1dc0fa0e59200384",
+ "engine.js": "81bb5309ea2c9cdc9a54aae2cb36995adcef18d73c84c3e285e28425757c8e79",
  "clipboard.js": "f05bc6b6ab9d1004bf7ea8e19a65e541228b920aa41769dd2bcc54651a12a4ae",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
+ "grid-view.js": "b89614c52e4ceb6701361338a9956a338ee6a23efc2b1abb0dc16a92e12b6137",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
  "manifest.webmanifest": "72b4c8dec0b47f2f278180be0dabb72bd1c8f84cc2e738ac41b5b4ea287340d8",
  "icon.png": "fe3c0cee3483c2debde8c04506c44775e0a89c83e42800a672601bc8f543c69c",
@@ -55,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P25'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P26'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });
