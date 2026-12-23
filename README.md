@@ -1,14 +1,14 @@
-# SS_Max — Phase 2 feasibility prototype (P2.4)
+# SS_Max — Phase 2 feasibility prototype (P2.4a)
 December 22, 2026. NOT a production app. Use synthetic test workbooks only.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8771/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8772/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
 ## GitHub Pages update (only after local testing)
-Use existing MazzDigital/SS_Max repository. Upload the extracted P2.4 contents to the same root; replace existing filenames and add formats.js and new format test. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.4 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+Use existing MazzDigital/SS_Max repository. Upload the extracted P2.4a contents to the same root; replace existing filenames and add the new cache test. Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible P2.4a version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -36,3 +36,6 @@ The export menu now has an editable file name (default timestamped, .xlsx suffix
 
 ## P2.4 — Workbook compatibility diagnostic
 This narrow feasibility update renders common Excel dates, time, numeric, currency and percent formats using imported style IDs. Formula bar and clipboard keep raw values; date entry remains raw or text until typed-date editing is implemented. Unsupported/custom number formats may display raw values; not full Excel formatting fidelity. Compatibility warnings report individual features by sheet number and relationship type (no relationship targets). External or unsupported objects still block editing/export; no automatic cleanup. Opens files only locally. Open the private duplicate on the iPad and report feature labels only, not contents. Do not upload the workbook to GitHub or ChatGPT. The existing cell styles, layout, conditional formatting, validation and merged areas still await fuller rendering/editor support. P2.4 remains feasibility, not release.
+
+## P2.4a — Offline cache recovery
+December 23, 2026. After an iPadOS update, the installed Home Screen app showed Offline Asset Unavailable while Safari could open P2.4. This release changes only app startup status and static app caching. Missing known assets are downloaded and recached when online; SHA-256 checks prevent mixing assets from different releases. All 13 files must be available for a verified readiness report. The old worker may not switch immediately: keep Wi-Fi on, allow deployment to finish, launch the existing Home Screen icon, allow time for the new worker to install, close all SS_Max windows, then reopen. Do not uninstall or clear website data. If it remains stuck, report the error rather than deleting anything. If files were evicted and there is no internet, recovery cannot be guaranteed; keep separate XLSX backups. No changes to database identity/schema, workbook engine, styles, or clipboard.

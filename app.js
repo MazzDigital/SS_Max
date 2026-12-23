@@ -128,6 +128,21 @@ window.addEventListener('beforeunload',e=>{if(dirty||draft){e.preventDefault();e
 async function init(){try{let snapshot=await readSnapshot();if(snapshot)await load(snapshot.original,snapshot.name,snapshot)}catch(e){message('Recovery unavailable: '+e.message)}
  startCache();
 }
-async function startCache(){let status=$('offline');if(!('serviceWorker'in navigator)){status.textContent='Offline cache unavailable (HTTPS or localhost required)';return}
- status.textContent='Preparing offline cache…';try{let reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;status.textContent=reg.waiting?'Update ready; close and reopen all SS_Max windows online':'Offline assets cached (device test pending)'}catch(e){status.textContent='Offline installation failed';message(e.message)}}
+async function startCache(){
+ let status=$('offline');if(!('serviceWorker'in navigator)){status.textContent='Offline cache unavailable (HTTPS or localhost required)';return}
+ status.textContent='Checking offline files…';
+ try{
+  let reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
+  if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
+  let active=(await navigator.serviceWorker.ready).active;
+  if(!active)throw Error('No active offline worker');
+  let report=await new Promise((resolve,reject)=>{
+   const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
+   channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
+   active.postMessage({type:'CHECK_OFFLINE_P24A'},[channel.port2]);
+  });
+  if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
+  status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';
+ }catch(e){status.textContent='Offline readiness not verified; reconnect and reopen';console.warn('Offline check:',e.message)}
+}
 export const ready=init();
