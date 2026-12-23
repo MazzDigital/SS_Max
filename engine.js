@@ -1,3 +1,4 @@
+import {formatCode} from './formats.js';
 // Feasibility spike, no network APIs. Classic sax.js must be loaded first.
 const te=new TextEncoder(), td=new TextDecoder('utf-8',{fatal:true});
 const u16=(v,o)=>v.getUint16(o,true),u32=(v,o)=>v.getUint32(o,true);
@@ -88,16 +89,17 @@ export async function openBook(buffer){
  const fail=s=>{warnings.push(s);blocked=true}, get=p=>{if(!entries.has(p))throw Error('Missing workbook component '+p);return parse(entries.get(p))};
  for(const p of entries.keys())if(!/^(?:\[Content_Types\]\.xml|_rels\/\.rels|docProps\/(?:core|app)\.xml|xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|styles\.xml|sharedStrings\.xml|calcChain\.xml|theme\/theme\d+\.xml|worksheets\/sheet\d+\.xml))$/.test(p))fail('Unqualified package part: '+p.replace(/\d+/g,'#'));
  for(const p of entries.keys())if(/(?:externalLinks\/|vbaProject|activeX\/|embeddings\/|pivotTables\/|pivotCache\/|connections\.xml|queryTables\/|drawings\/|tables\/|threadedComments\/|\/comments\d*\.xml|customXml\/|_xmlsignatures\/)/i.test(p))fail('Unsupported workbook object: '+p.replace(/\d+/g,'#'));
- for(const [p,b] of entries)if(/\.rels$/i.test(p)){let r=parse(b);if(kids(r,'Relationship').some(n=>n.attrs.TargetMode==='External'))fail('External relationship detected; never resolved.')}
+ for(const [p,b] of entries)if(/\.rels$/i.test(p)){let r=parse(b);for(const n of kids(r,'Relationship')){let type=(n.attrs.Type||'unknown').split('/').at(-1);if(/^xl\/worksheets\/_rels\//.test(p))fail('Worksheet relationship: '+type+' ('+p+')');if(n.attrs.TargetMode==='External')fail('External relationship: '+type+' (not opened)')}}
  let types=get('[Content_Types].xml');if(types.children.some(n=>n.attrs&&/(macroEnabled|vbaProject|activeX|oleObject)/i.test(n.attrs.ContentType||'')))fail('Macro or embedded-object content type.');
  let wb=get('xl/workbook.xml'),rels=get('xl/_rels/workbook.xml.rels'),rel=new Map(kids(rels,'Relationship').map(n=>[n.attrs.Id,n.attrs.Target]));
  if(one(wb,'externalReferences'))fail('External workbook references present.');
- if(kids(one(wb,'definedNames'),'definedName').some(n=>/\[\d+\]|#REF!/.test(txt(n))))fail('External or broken defined names present.');
+ let names=kids(one(wb,'definedNames'),'definedName'),externalNames=names.filter(n=>/\[\d+\]/.test(txt(n))).length,brokenNames=names.filter(n=>/#REF!/.test(txt(n))).length;if(externalNames)fail('External defined names: '+externalNames);if(brokenNames)fail('Broken defined names: '+brokenNames);
+ let styleRoot=entries.has('xl/styles.xml')?get('xl/styles.xml'):null,custom=new Map(kids(one(styleRoot,'numFmts'),'numFmt').map(n=>[+n.attrs.numFmtId,n.attrs.formatCode])),baseXfs=kids(one(styleRoot,'cellStyleXfs'),'xf'),formatXfs=kids(one(styleRoot,'cellXfs'),'xf').map(n=>formatCode(n.attrs.numFmtId??baseXfs[+n.attrs.xfId]?.attrs.numFmtId??0,custom)),date1904=['1','true'].includes(one(wb,'workbookPr')?.attrs.date1904);
  let shared=entries.has('xl/sharedStrings.xml')?kids(get('xl/sharedStrings.xml'),'si').map(n=>kids(n,'t').map(txt).join('')||kids(n,'r').map(r=>txt(one(r,'t'))).join('')):[];
  let sheets=[];
  for(const sh of kids(one(wb,'sheets'),'sheet')){
   let name=sh.attrs.name,p=pathTarget(rel.get(sh.attrs['r:id'])||''),root=get(p),data=one(root,'sheetData');if(!data)throw Error('Not a worksheet');
-  let cells=new Map(),rowMap=new Map(),maxR=1,maxC=1;if(one(root,'sheetProtection')||one(root,'mergeCells')||one(root,'conditionalFormatting')||one(root,'dataValidations'))fail('Protected, merged, conditional or validated worksheet features detected.');
+  let cells=new Map(),rowMap=new Map(),maxR=1,maxC=1;for(const [tag,label] of [['sheetProtection','Sheet protection'],['mergeCells','Merged cells'],['conditionalFormatting','Conditional formatting'],['dataValidations','Data validation']])if(one(root,tag))fail('Sheet '+(sheets.length+1)+': '+label+' ('+kids(root,tag).length+' block(s))');
   for(const row of kids(data,'row')){let rn=+row.attrs.r;if(!rn)throw Error('Unsupported row position');rowMap.set(rn,row);maxR=Math.max(maxR,rn);
    for(const n of kids(row,'c')){let a=n.attrs.r,[r,c]=coord(a);maxR=Math.max(maxR,r);maxC=Math.max(maxC,c);let cell=readCell(n,shared);cells.set(a,cell);
     if(cell.formula){let f=one(n,'f');if(Object.keys(f.attrs||{}).length||!txt(f))fail('Shared/array/special formula present.');try{formulaEval(cell.raw,()=>1)}catch(e){if(['#NAME?','#ERROR!'].includes(e.message))fail('Formula outside prototype subset.')}}}
@@ -106,7 +108,7 @@ export async function openBook(buffer){
   sheets.push({name,p,root,data,cells,rowMap,maxR,maxC,changed:new Map(),calc:calculate(cells)});
  }
  if(!sheets.length)throw Error('No worksheets');
- return {entries,wb,sheets,blocked,warnings:[...new Set(warnings)]};
+ return {entries,wb,sheets,formatXfs,date1904,blocked,warnings:[...new Set(warnings)]};
 }
 export function editMany(book,index,edits){
  if(book.blocked)throw Error('Read-only: unsupported features detected');let s=book.sheets[index];

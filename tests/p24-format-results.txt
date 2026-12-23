@@ -1,0 +1,1 @@
+PASS date serials, date systems, elapsed time, money, percent, plain text, custom format lookup, specific compatibility diagnostic and export safeguard.
