@@ -15,30 +15,35 @@ function note(s){$('saveStatus').textContent=s}
 let workbookMessage=null,messageSequence=0;const actionMessages=new Map();
 const messageItems=()=>[workbookMessage,...actionMessages.values()].filter(Boolean);
 const hasCritical=items=>items.some(x=>x.severity==='critical');
-const messagePriority=x=>x.severity==='critical'?0:x.unread?1:2;
+const messagePriority=x=>x.severity==='critical'?0:x.severity==='warning'?1:2;
+const messageHeadings=[['critical','Errors'],['warning','Warnings'],['advisory','Advisories']];
 function updateMessages(open=null,review=false){
  const w=$('warning'),button=$('warningToggle'),items=messageItems().sort((a,b)=>messagePriority(a)-messagePriority(b)||b.sequence-a.sequence);
- const critical=hasCritical(items),unread=items.some(x=>x.unread);
+ const critical=hasCritical(items),warning=items.some(x=>x.severity==='warning'),unread=items.some(x=>x.severity==='warning'&&x.unread);
  if(open!==null)w.hidden=!open;else if(!items.length)w.hidden=true;
  const severity=critical?'critical':unread&&items.length?'warning':'none';
- w.textContent=items.length?items.map(x=>x.text).join('\n\n'):'No messages.';
+ w.textContent=items.length?messageHeadings.map(([kind,heading])=>{const group=items.filter(x=>x.severity===kind);return group.length?heading+'\n'+group.map(x=>x.text).join('\n\n'):''}).filter(Boolean).join('\n\n'):'No messages.';
  // A newly raised critical error must be visible, even after scrolling old notes.
  if(open===true)w.scrollTop=0;
  if(review&&!w.hidden)items.forEach(x=>x.unread=false);
- button.dataset.severity=severity;w.dataset.severity=critical?'critical':items.length?'warning':'none';
+ button.dataset.severity=severity;w.dataset.severity=critical?'critical':warning?'warning':'none';
  button.textContent=(w.hidden?'Messages':'Hide messages')+(severity==='critical'?' · Error':severity==='warning'?' · Review':'');
  button.setAttribute('aria-expanded',String(!w.hidden));button.setAttribute('aria-label',button.textContent);
  schedulePaint();
 }
-function setWorkbookMessage(text,severity='warning'){
- workbookMessage=text?{text,severity,unread:true,sequence:++messageSequence}:null;for(const key of actionMessages.keys())if(key!=='offline')actionMessages.delete(key);
+function setWorkbookMessage(text,severity='advisory'){
+ workbookMessage=text?{text,severity,unread:severity==='warning',sequence:++messageSequence}:null;for(const key of actionMessages.keys())if(key!=='offline')actionMessages.delete(key);
  // Every open/restore starts collapsed unless the workbook is actually blocked.
  updateMessages(hasCritical(messageItems()));
 }
 function message(text,severity='warning',key='action'){
  if(!text){clearMessage(key);return}
  const hadCritical=hasCritical(messageItems());
- actionMessages.set(key,{text,severity,unread:true,sequence:++messageSequence});
+ const previous=actionMessages.get(key);
+ // Repeated identical unresolved warnings do not become unread again. A changed
+ // or resolved-and-reissued warning is new; critical failures always reopen.
+ if(!previous||previous.text!==text||previous.severity!==severity)actionMessages.set(key,{text,severity,unread:severity==='warning',sequence:++messageSequence});
+ else if(severity==='critical')previous.sequence=++messageSequence;
  // Critical failures open immediately; an ordinary warning never opens the panel.
  updateMessages(severity==='critical'?true:hadCritical&&!hasCritical(messageItems())?false:null);
 }
@@ -203,7 +208,7 @@ async function load(bytes,filename,restored=null){
  if(dirty&&!restored){let ok=await save();if(!ok)return}
  clearTimeout(saveTimer);await saveQueue;let candidate=await openBook(bytes);book=candidate;layoutTab=-1;cutClip=null;history.clear();$('historyStatus').textContent='';richClip=null;valueClip=null;epoch++;original=bytes;name=filename;lastCellTap=null;tab=0;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';dirty=false;lastExport=null;lastSaved=null;
  if(restored){for(let i=0;i<restored.patches.length;i++)editMany(book,i,restored.patches[i].map(([address,x])=>({address,...x})),{restore:true});lastSaved=restored.savedAt;lastExport=restored.exportedAt}
- exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');$('prepareCopy').hidden=!candidate.blocked||!candidate.warnings.some(x=>/external workbook references|external defined names|broken defined names/i.test(x));setWorkbookMessage(candidate.blocked?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':candidate.notices?.length?'Compatibility notes:\n'+candidate.notices.join('\n'):'',candidate.blocked?'critical':'warning');
+ exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');$('prepareCopy').hidden=!candidate.blocked||!candidate.warnings.some(x=>/external workbook references|external defined names|broken defined names/i.test(x));setWorkbookMessage(candidate.blocked?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':candidate.notices?.length?'Compatibility notes:\n'+candidate.notices.join('\n'):'',candidate.blocked?'critical':'advisory');
  note(restored?'Restored local save · '+new Date(lastSaved).toLocaleTimeString():candidate.blocked?'Read-only, not saved':'Not saved');$('exportStatus').textContent=lastExport?'Last export · '+new Date(lastExport).toLocaleTimeString():'';render();if(!candidate.blocked&&!restored){changed();focusGrid()}
 }
 $('prepareCopy').onclick=async()=>{
@@ -460,7 +465,7 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_RC2'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_RC3'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';if(report?.complete)clearMessage('offline');else message(status.textContent,'warning','offline');

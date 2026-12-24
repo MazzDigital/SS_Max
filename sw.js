@@ -1,11 +1,11 @@
-// v1.0 RC2 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-v1-rc2';
+// v1.0 RC3 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-v1-rc3';
 const HASHES={
- "./": "eb421b9eb3f21b9c7de73b027afc2f589be528d00684982c9efb258bca61c905",
- "index.html": "eb421b9eb3f21b9c7de73b027afc2f589be528d00684982c9efb258bca61c905",
+ "./": "149cdf532f3755b5a2d4c2538cb13c1923dcaa914e109bf3fa49ac3404220aca",
+ "index.html": "149cdf532f3755b5a2d4c2538cb13c1923dcaa914e109bf3fa49ac3404220aca",
  "style.css": "3e107b2718ab64cfcc378a31dc7d1e61b6e195647ce13cc5f5f8538a8d822a41",
  "boot.js": "190ceda4c52b605d2aa99ac59c9ff62086977f20ad66406124870fc733852a8a",
- "app.js": "a0ebd3168f73216d16e69db3a70026221c7787ea61b1568c28a5d5bc86506a6d",
+ "app.js": "e69ec12cefca94cbf9cbe83653ee9a19cbb0aca9a6a6ba142bf3a12edab986f6",
  "engine.js": "a879b9c2b8315f07c76539db55993e7d9b48b07ef339affebf929e6089b1a1fb",
  "clipboard.js": "687ed7d95bcc014377e59e252e7ec84090fd4a7b08a8b159af9959d8af27ea63",
  "formats.js": "4b25c3360c6b88fb68317d9f76f94297b7c04f47c841fb5aa6cc0912af5b1718",
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_RC2'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_RC3'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

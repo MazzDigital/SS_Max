@@ -1,14 +1,14 @@
-# SS_Max — v1.0 iPad Release Candidate 2 (RC2)
+# SS_Max — v1.0 iPad Release Candidate 3 (RC3)
 December 24, 2026. Release candidate: owner qualification pending. Use independent test copies until release approval.
 
 ## Mac local testing
 1. Unzip in a new folder. Stop the old server (Control+C). In Terminal type `cd ` and drag the new unzipped folder into Terminal, then Return.
-2. Run `python3 serve.py`. Open http://127.0.0.1:8782/ in Safari.
+2. Run `python3 serve.py`. Open http://127.0.0.1:8783/ in Safari.
 3. Click Sample. Retest the steps in TEST_RECORD.md. Save locally and Export XLSX. Open exported test files in Excel; do not overwrite originals.
 
 ## GitHub Pages update (iPad retest)
-Use existing MazzDigital/SS_Max repository. Upload the extracted RC2 root files to the same root; replace existing filenames and retain grid-view.js (required). Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
-Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible v1.0 · RC2 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
+Use existing MazzDigital/SS_Max repository. Upload the extracted RC3 root files to the same root; replace existing filenames and retain grid-view.js (required). Commit all changed files together; wait for green deployment check. No real workbook or private document is included or should be uploaded. No new repository required.
+Before updating any device, export a separate synthetic backup. Keep internet available. Close all SS_Max windows/tabs after loading online so the previous service worker can finish switching; relaunch from Home Screen and check the visible v1.0 · RC3 version and cache status. If an older version persists, reopen online again and report status. Do not delete app or clear site data. Old cache is retained for rollback; workbook IndexedDB key and schema have not changed. Use the same site address and scope.
 Retest with Wi-Fi off, including full reboot and export. System files may be cached/evicted; keep independent exported copies.
 
 ## Clipboard and editing
@@ -97,3 +97,10 @@ RC1 owner confirmed tests 1, 3, 4 and 5 passed (interface usability, core functi
 - Return in Font size, Decimals and Size (column width/row height) invokes the same existing Apply button handler; press Return after choosing the desired format and entering decimals. Buttons remain for touch. Repeated keydown/disabled or hidden controls cannot trigger an extra apply. No changes to core engine or data storage.
 - Deploy root files together, same fixture/vendor folders. Commit "SS_Max v1.0 RC2 - final interface corrections"; backup before deployment. Confirm v1.0 · RC2 and Offline files verified (14/14).
 - Qualification: (1) open editable copy/restored workbook and confirm ordinary messages collapsed, amber review then neutral, invalid date critical first, cancel and return to collapsed notes; (2) Return applies font size, Number decimal places, column width and row height, confirm touch buttons still work; (3) representative formula/date/clipboard/local save regression; (4) airplane-mode cold launch, edit/save/relaunch/export and reconnect; (5) Excel bidirectional round trip. Approve the release only after owner qualification. RC2 remains an iPad release candidate, not full Excel parity.
+
+## v1.0 RC3 — Consolidated final qualification
+Owner elected to skip stand-alone RC2 qualification and incorporate a message refinement into RC3; all RC2 changes are retained, including Return for font size, decimal formatting and row/column size, default collapsed editable workbook messages, and critical-error scroll reset. No additional spreadsheet functionality.
+- Ordinary nonblocking workbook compatibility notices (e.g. preserved merged/validated/hyperlinked cells) are advisories, not unread warnings. The neutral Messages button and closed panel persist on initial open and restore even when advisories are present. Restrictions remain enforced; read-only compatibility blocks remain critical red and auto-open.
+- Message panel groups Errors, Warnings and Advisories in that order, newest first within each class. Unread actionable warnings are amber, acknowledged warnings remain inspectable but neutral, and repeated identical active warnings in the same session do not become unread again. A changed warning or resolved-and-reissued warning becomes unread. Advisory notes remain accessible and never themselves trigger amber or auto-open. Critical failures always auto-open and scroll to the newest error; resolving the final critical issue collapses the panel.
+- Deploy root files together, same fixture/vendor folders. Commit "SS_Max v1.0 RC3 - final corrections and message priorities"; export backup first. Confirm v1.0 · RC3 and Offline files verified (14/14). Do not clear data or delete installed app.
+- Combined owner qualification: 1) open editable copy or relaunch from saved local copy: panel closed, neutral for routine advisories; open to review; enter invalid date in date-formatted cell, confirm red/open/error at top, cancel and confirm closed; 2) Return applies font size, decimals (choose Number, Currency or Percentage), column width, row height; touch buttons still work; 3) representative formula/date/formatted clipboard and save regression; 4) airplane-mode cold launch, edit/save/relaunch and named XLSX export, reconnect; 5) Excel bidirectional round trip. RC3 is the candidate pending owner release qualification, not full Excel parity.
