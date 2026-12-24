@@ -1,12 +1,12 @@
-// P2.8 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v8';
+// P2.9 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v9';
 const HASHES={
- "./": "46c36f437f0dc4999877c10810ae2878beded3448032cc8eb23e9964d96ea1d9",
- "index.html": "46c36f437f0dc4999877c10810ae2878beded3448032cc8eb23e9964d96ea1d9",
- "style.css": "2c72bf1358001d02b7a2399ccb7fa8591fa882f909f262da7a03745e457c204a",
+ "./": "c97ea9d9f385eeffd1757245c846eee301f16255baed07973bb4837134f3a6ad",
+ "index.html": "c97ea9d9f385eeffd1757245c846eee301f16255baed07973bb4837134f3a6ad",
+ "style.css": "9fbeff38f54659a1d6463fc78f286c705dce2520a54575518dd3ef0514a6cc85",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "98c741fd5d849ce19f515b6501528bcc647e667a1dda32ad5958fa518994ad40",
- "engine.js": "9db8ed23def6d0a2c6fe8e14f515375738a3bb9012e6e5725d1c66a0e5feaf93",
+ "app.js": "1484735a8558be5a317670c5ff55b7cd1ef87fe1ab2bf559ce2646fca0b8fa9e",
+ "engine.js": "8f5b2b82fb7cf9de95c92a70e9b6393b613b3ef5f3add54aa71cf0c5bee47920",
  "clipboard.js": "c984ec59cff50e7088f297c768e6978c579ac0a4d784dd571b051b812d0cb982",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
  "grid-view.js": "d4868c4566a122d5394d7a61ad6ddbaeb1334b40aa45742326df222fc9ffba8c",
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P28'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P29'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

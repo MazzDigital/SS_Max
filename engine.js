@@ -330,3 +330,74 @@ export class EditHistory{
  peek(redo=false){return (redo?this.redo:this.undo).at(-1)}
  complete(redo,current){const from=redo?this.redo:this.undo,to=redo?this.undo:this.redo;from.pop();to.push(current);this.trim()}
 }
+
+// P2.9: detached transactions for operations that change styles or dimensions.
+function intersects(a,b){return a.r1<=b.r2&&a.r2>=b.r1&&a.c1<=b.c2&&a.c2>=b.c1}
+function contains(b,r,c){return r>=b.r1&&r<=b.r2&&c>=b.c1&&c<=b.c2}
+function checkRect(s,b){if(b.r1<1||b.c1<1||b.r2>rowLimit(s)||b.c2>colLimit(s)||b.r2<b.r1||b.c2<b.c1)throw Error('Selection outside worksheet');if(s.restricted.some(x=>intersects(x,b)))throw Error('Selection contains protected cells. No changes made.')}
+async function checkedResult(candidate){let bytes=exportBook(candidate),book=await openBook(bytes);if(book.blocked)throw Error('Edited workbook failed compatibility check. No changes made.');return {bytes,book}}
+export async function alignCells(book,index,b,horizontal){
+ if(book.blocked||!['left','center','right'].includes(horizontal))throw Error('Alignment unavailable');
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index];checkRect(s,b);
+ if((b.r2-b.r1+1)*(b.c2-b.c1+1)>30000)throw Error('Select at most 30,000 cells for alignment.');
+ const xf=one(candidate.styleRoot,'cellXfs'),bases=kids(one(candidate.styleRoot,'cellStyleXfs'),'xf');if(!xf)throw Error('Workbook has no editable style table');
+ const initial=kids(xf,'xf'),map=new Map(),edits=[];
+ function aligned(id){
+  if(map.has(id))return map.get(id);
+  const old=initial[id];if(!old)throw Error('Invalid source style');
+  const copy=structuredClone(old);let a=one(copy,'alignment');
+  if(!a){a=structuredClone(one(bases[+copy.attrs.xfId],'alignment')||el('alignment'));let p=copy.children.findIndex(n=>n.name&&['protection','extLst'].includes(local(n)));if(p<0)copy.children.push(a);else copy.children.splice(p,0,a)}
+  a.attrs.horizontal=horizontal;copy.attrs.applyAlignment='1';
+  let all=kids(xf,'xf'),key=xml(copy),i=all.findIndex(n=>xml(n)===key);
+  if(i<0){if(all.length>=64000)throw Error('Style table limit');i=all.length;xf.children.push(copy);candidate.formatXfs.push(candidate.formatXfs[id])}
+  map.set(id,i);return i;
+ }
+ for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++){let address=colName(c)+r,x=s.cells.get(address);edits.push({address,raw:x?.raw??null,formula:!!x?.formula,style:aligned(styleIndex(s,r,c))})}
+ xf.attrs.count=String(kids(xf,'xf').length);candidate.entries.set('xl/styles.xml',encode(candidate.styleRoot));editMany(candidate,index,edits);
+ return checkedResult(candidate);
+}
+export async function resizeDimensions(book,index,axis,sizes){
+ if(book.blocked||!['row','column'].includes(axis)||!Array.isArray(sizes)||!sizes.length||sizes.length>256)throw Error('Select 1–256 rows or columns');
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index],isCol=axis==='column',limit=isCol?colLimit(s):rowLimit(s);
+ for(const {n,px} of sizes)if(!Number.isInteger(n)||n<1||n>limit||!Number.isFinite(px)||px<(isCol?16:12)||px>(isCol?800:600))throw Error('Dimension outside supported range');
+ if(isCol){
+  let cols=one(s.root,'cols');if(!cols){cols=el('cols');let i=s.root.children.indexOf(s.data);s.root.children.splice(i,0,cols)}
+  const changes=new Map(sizes.map(x=>[x.n,x.px])),m=new Map();
+  for(const n of kids(cols,'col'))for(let i=+n.attrs.min;i<=+n.attrs.max;i++){let attrs={...n.attrs};delete attrs.min;delete attrs.max;m.set(i,attrs)}
+  for(const [n,px] of changes){let a=m.get(n)||{};m.set(n,{...a,width:String(Math.max(0,(px-5)/7)),customWidth:'1',hidden:'0'})}
+  const segments=[];for(const [n,a] of [...m].sort((a,b)=>a[0]-b[0])){const sig=JSON.stringify(a),p=segments.at(-1);if(p&&p.last===n-1&&p.sig===sig)p.last=n;else segments.push({first:n,last:n,sig,a})}
+  cols.children=segments.map(x=>el('col',{...x.a,min:String(x.first),max:String(x.last)}));
+ }else{
+  for(const {n,px} of sizes){let row=s.rowMap.get(n);if(!row){row=el('row',{r:String(n)});s.data.children.push(row);s.rowMap.set(n,row)}row.attrs.ht=String(px*3/4);row.attrs.customHeight='1';row.attrs.hidden='0';s.maxR=Math.max(s.maxR,n)}
+  s.data.children.sort((a,b)=>local(a)==='row'&&local(b)==='row'?+a.attrs.r-+b.attrs.r:local(a)==='row'?-1:local(b)==='row'?1:0)
+ }
+ // Directly serialize dimension metadata; existing formulas/data unchanged.
+ candidate.entries.set(s.p,encode(s.root));return checkedResult(candidate);
+}
+export async function moveCells(book,from,b,to,r,c){
+ if(book.blocked)throw Error('Read-only workbook');
+ let candidate=await openBook(exportBook(book)),src=candidate.sheets[from],dst=candidate.sheets[to],dr=r-b.r1,dc=c-b.c1,d={r1:r,r2:r+b.r2-b.r1,c1:c,c2:c+b.c2-b.c1};
+ checkRect(src,b);checkRect(dst,d);if((b.r2-b.r1+1)*(b.c2-b.c1+1)>30000)throw Error('Move limited to 30,000 cells');
+ if(from===to&&!dr&&!dc)throw Error('Source and destination are the same.');
+ // Named expressions, validation and external objects must not acquire dangling references.
+ const name=src.name.toLowerCase(),mentions=t=>t.toLowerCase().includes(name+'!')||t.toLowerCase().includes("'"+name.replaceAll("'","''")+"'!");
+ for(const n of kids(one(candidate.wb,'definedNames'),'definedName'))if(!['_xlnm.Print_Area','_xlnm.Print_Titles','_xlnm._FilterDatabase'].includes(n.attrs.name)&&(mentions(txt(n))||n.attrs.localSheetId===String(from)||!txt(n).includes('!')))throw Error('A defined name may depend on the cut cells. Move refused.');
+ for(const sh of candidate.sheets)for(const v of kids(one(sh.root,'dataValidations'),'dataValidation'))for(const n of [...kids(v,'formula1'),...kids(v,'formula2')])if(mentions(txt(n))||/INDIRECT\s*\(/i.test(txt(n))||sh===src&&/[A-Z]+\$?\d/i.test(txt(n)))throw Error('A validation formula may depend on the cut cells. Move refused.');
+ const shift=x=>{if(!contains(b,x.r,x.c))return x;if(from!==to)throw Error('Cross-worksheet move would require a sheet-qualified formula. Move refused.');return {...x,r:x.r+dr,c:x.c+dc}};
+ const range=(a,z)=>{
+  const rect={r1:Math.min(a.r,z.r),r2:Math.max(a.r,z.r),c1:Math.min(a.c,z.c),c2:Math.max(a.c,z.c)};
+  if(!intersects(rect,b))return [a,z];if(contains(b,rect.r1,rect.c1)&&contains(b,rect.r2,rect.c2))return [shift(a),shift(z)];
+  // Refuse partly moved ranges rather than silently altering aggregate membership.
+  throw Error('Move would split or alter a referenced range. No changes made.');
+ };
+ const rewritten=new Map();
+ for(const [address,x] of src.cells)if(x.formula){let [rr,cc]=coord(address);if(from===to&&contains(d,rr,cc)&&!contains(b,rr,cc))continue;
+  if(from!==to&&contains(b,rr,cc))throw Error('Moving formula cells across worksheets is not supported. Move refused.');
+  let f=rewriteFormula(x.raw,shift,range);if(f!==x.raw)rewritten.set(address,f)
+ }
+ const se=new Map(),de=from===to?se:new Map();
+ for(const [address,raw] of rewritten){let x=src.cells.get(address);se.set(address,{address,raw,formula:true,style:x.style})}
+ for(let rr=b.r1;rr<=b.r2;rr++)for(let cc=b.c1;cc<=b.c2;cc++){let address=colName(cc)+rr;if(from!==to||!contains(d,rr,cc))se.set(address,{address,raw:null,formula:false,style:0})}
+ for(let rr=b.r1;rr<=b.r2;rr++)for(let cc=b.c1;cc<=b.c2;cc++){let old=colName(cc)+rr,x=src.cells.get(old),address=colName(cc+dc)+(rr+dr);de.set(address,{address,raw:rewritten.get(old)??x?.raw??null,formula:!!x?.formula,style:styleIndex(src,rr,cc)})}
+ editMany(candidate,from,[...se.values()]);if(from!==to)editMany(candidate,to,[...de.values()]);return checkedResult(candidate);
+}
