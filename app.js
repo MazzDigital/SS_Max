@@ -12,31 +12,41 @@ async function readSnapshot(){let d=await db();return new Promise((resolve,rejec
 function note(s){$('saveStatus').textContent=s}
 // Keep compatibility notes separate from action errors so a failed edit never
 // erases a workbook's compatibility information. Reviewed warnings remain available.
-let workbookMessage=null;const actionMessages=new Map();
-function updateMessages(open=null){
- const w=$('warning'),button=$('warningToggle'),items=[workbookMessage,...actionMessages.values()].filter(Boolean);
- const critical=items.some(x=>x.severity==='critical'),unread=items.some(x=>x.unread);
+let workbookMessage=null,messageSequence=0;const actionMessages=new Map();
+const messageItems=()=>[workbookMessage,...actionMessages.values()].filter(Boolean);
+const hasCritical=items=>items.some(x=>x.severity==='critical');
+const messagePriority=x=>x.severity==='critical'?0:x.unread?1:2;
+function updateMessages(open=null,review=false){
+ const w=$('warning'),button=$('warningToggle'),items=messageItems().sort((a,b)=>messagePriority(a)-messagePriority(b)||b.sequence-a.sequence);
+ const critical=hasCritical(items),unread=items.some(x=>x.unread);
  if(open!==null)w.hidden=!open;else if(!items.length)w.hidden=true;
- if(!w.hidden)items.forEach(x=>x.unread=false);
  const severity=critical?'critical':unread&&items.length?'warning':'none';
  w.textContent=items.length?items.map(x=>x.text).join('\n\n'):'No messages.';
+ // A newly raised critical error must be visible, even after scrolling old notes.
+ if(open===true)w.scrollTop=0;
+ if(review&&!w.hidden)items.forEach(x=>x.unread=false);
  button.dataset.severity=severity;w.dataset.severity=critical?'critical':items.length?'warning':'none';
  button.textContent=(w.hidden?'Messages':'Hide messages')+(severity==='critical'?' · Error':severity==='warning'?' · Review':'');
  button.setAttribute('aria-expanded',String(!w.hidden));button.setAttribute('aria-label',button.textContent);
  schedulePaint();
 }
 function setWorkbookMessage(text,severity='warning'){
- workbookMessage=text?{text,severity,unread:true}:null;for(const key of actionMessages.keys())if(key!=='offline')actionMessages.delete(key);
- updateMessages(severity==='critical'&&!!text);
+ workbookMessage=text?{text,severity,unread:true,sequence:++messageSequence}:null;for(const key of actionMessages.keys())if(key!=='offline')actionMessages.delete(key);
+ // Every open/restore starts collapsed unless the workbook is actually blocked.
+ updateMessages(hasCritical(messageItems()));
 }
 function message(text,severity='warning',key='action'){
  if(!text){clearMessage(key);return}
- actionMessages.set(key,{text,severity,unread:true});
- // Critical failures open immediately; ordinary warnings start collapsed.
- updateMessages(severity==='critical'?true:null);
+ const hadCritical=hasCritical(messageItems());
+ actionMessages.set(key,{text,severity,unread:true,sequence:++messageSequence});
+ // Critical failures open immediately; an ordinary warning never opens the panel.
+ updateMessages(severity==='critical'?true:hadCritical&&!hasCritical(messageItems())?false:null);
 }
-function clearMessage(key){if(actionMessages.delete(key))updateMessages()}
-$('warningToggle').onclick=()=>updateMessages($('warning').hidden);
+function clearMessage(key){
+ const hadCritical=hasCritical(messageItems());
+ if(actionMessages.delete(key))updateMessages(hadCritical&&!hasCritical(messageItems())?false:null);
+}
+$('warningToggle').onclick=()=>updateMessages($('warning').hidden,$('warning').hidden);
 const sheet=()=>book?.sheets[tab],address=()=>colName(c)+r,rawText=x=>x===null||x===undefined?'':String(x),limitR=()=>rowLimit(sheet()),limitC=()=>colLimit(sheet());
 const selectionBounds=()=>bounds(r,c,anchor,mode,limitR(),limitC());
 function selected(rr,cc){let b=selectionBounds();return rr>=b.r1&&rr<=b.r2&&cc>=b.c1&&cc<=b.c2}
@@ -423,6 +433,18 @@ $('alignLeft').onclick=()=>alignment('left');$('alignCenter').onclick=()=>alignm
 $('widthBtn').onclick=()=>openResize('column');$('heightBtn').onclick=()=>openResize('row');
 $('sizeApply').onclick=()=>{const px=Number($('sizeInput').value);if(!Number.isFinite(px)||px<+$('sizeInput').min||px>+$('sizeInput').max){clipboardNote('Enter a size within the displayed limits.');return}$('sizePanel').hidden=true;resizeSelected(resizeAxis,null,px)};
 $('sizeFit').onclick=()=>{$('sizePanel').hidden=true;resizeSelected(resizeAxis,null,0,true)};$('sizeClose').onclick=()=>{$('sizePanel').hidden=true;focusGrid()};
+// Keyboard-first formatting fields share their existing touch button action.
+function bindFormatReturn(inputId,buttonId,panelId=null){
+ const input=$(inputId),button=$(buttonId);
+ input.addEventListener('keydown',e=>{
+  const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter'||e.keyCode===13;
+  if(!enter||e.isComposing||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+  e.preventDefault();e.stopPropagation();
+  if(e.repeat||input.disabled||button.disabled||!book||book.blocked||structuralBusy||panelId&&$(panelId).hidden)return;
+  button.click();
+ });
+}
+bindFormatReturn('fontSize','fontApply');bindFormatReturn('decimals','numberApply');bindFormatReturn('sizeInput','sizeApply','sizePanel');
 $('fullMode').onclick=()=>{if(structuralBusy)return;if(draft&&!apply())return;const on=document.body.classList.toggle('full-worksheet');$('fullMode').textContent=on?'Standard view':'Full worksheet';$('fullMode').setAttribute('aria-pressed',String(on));if(on&&book&&!book.blocked&&!$('warning').hidden&&$('warningToggle').dataset.severity!=='critical')updateMessages(false);$('structurePanel').hidden=true;$('sizePanel').hidden=true;closeClip();if(book){ensureGrid();paintViewport();focusGrid();requestAnimationFrame(paintViewport)}};
 async function init(){try{let snapshot=await readSnapshot();if(snapshot)await load(snapshot.original,snapshot.name,snapshot)}catch(e){message('Recovery unavailable: '+e.message,'critical','recovery')}
  startCache();
@@ -438,7 +460,7 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_RC1'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_RC2'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';if(report?.complete)clearMessage('offline');else message(status.textContent,'warning','offline');
