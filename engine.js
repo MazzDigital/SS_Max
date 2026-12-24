@@ -1,4 +1,4 @@
-import {formatCode} from './formats.js';
+import {formatCode,isCalendarFormat,calendarInput,displayValue} from './formats.js';
 // Feasibility spike, no network APIs. Classic sax.js must be loaded first.
 const te=new TextEncoder(), td=new TextDecoder('utf-8',{fatal:true});
 const u16=(v,o)=>v.getUint16(o,true),u32=(v,o)=>v.getUint32(o,true);
@@ -499,16 +499,24 @@ export function formattedInput(book,index,r,c,text){
  if(code==='@')return {raw:text===''?null:text.startsWith("'")?text.slice(1):text,formula:false};
  if(text.startsWith('='))return {raw:text,formula:true};
  if(text.startsWith("'"))return {raw:text.slice(1),formula:false};
- if(/(?:y{2,4}|d{1,4})/i.test(code.replace(/"[^"]*"/g,''))&&!/[0#]/.test(code)){
-  let m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text),us=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-  if(m||us){let [y,mo,d]=m?m.slice(1).map(Number):[+us[3],+us[1],+us[2]],dt=new Date(Date.UTC(y,mo-1,d));
-   if(y<1900||dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)throw Error('Enter a valid date.');
-   let serial=(dt.getTime()-Date.UTC(book.date1904?1904:1899,book.date1904?0:11,book.date1904?1:31))/86400000;
-   if(!book.date1904&&serial>=60)serial++;if(serial<0)throw Error('Date precedes workbook date system.');return {raw:serial,formula:false}
-  }
+ if(isCalendarFormat(code)){
+  const serial=calendarInput(text,book.date1904);if(serial!==null)return {raw:serial,formula:false};
  }
  if(code.includes('%')&&/^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(text)&&Number.isFinite(Number(text.slice(0,-1))))return {raw:Number(text.slice(0,-1))/100,formula:false};
  return {raw:inputValue(text),formula:false};
+}
+// A day-only calendar value is edited as a complete date, even when the grid
+// displays only month/day or a short year. Fractional serials stay lossless.
+export function cellEditText(book,index,r,c){
+ const s=book.sheets[index],cell=s.cells.get(colName(c)+r),v=cell?.raw;
+ if(cell?.formula)return v;
+ if(typeof v==='string'&&v.startsWith('='))return "'"+v;
+ const code=book.formatXfs[styleIndex(s,r,c)]??'General';
+ if(typeof v==='number'&&Number.isInteger(v)&&v>=(book.date1904?0:1)&&isCalendarFormat(code)){
+  const date=displayValue(v,'m/d/yyyy',book.date1904);
+  if(date!==String(v))return date;
+ }
+ return v==null?'':String(v);
 }
 export async function newBlankWorkbook(bytes){
  const b=await openBook(bytes);

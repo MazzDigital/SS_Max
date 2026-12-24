@@ -1,6 +1,6 @@
 import {sheetGeometry,visibleRange,ensureVisible,stylePalette,indexAt,visibleIndex} from './grid-view.js';
 import {displayValue} from './formats.js';
-import {openBook,editMany,edit,exportBook,colName,coord,inputValue,prepareEditableCopy,restrictedCell,styleIndex,rowLimit,colLimit,clearRange,structuralEdit,checkpoint,restoreCheckpoint,EditHistory,alignCells,resizeDimensions,moveCells,formatCells,captureDimensions,applyDimensions,formattedInput,newBlankWorkbook,setAxisVisibility} from './engine.js';
+import {openBook,editMany,edit,exportBook,colName,coord,inputValue,prepareEditableCopy,restrictedCell,styleIndex,rowLimit,colLimit,clearRange,structuralEdit,checkpoint,restoreCheckpoint,EditHistory,alignCells,resizeDimensions,moveCells,formatCells,captureDimensions,applyDimensions,formattedInput,cellEditText,newBlankWorkbook,setAxisVisibility} from './engine.js';
 import {bounds,selectionText,pasteValues,captureCells,pasteCells,captureValues,pasteCapturedValues,referenceSlot,referenceText} from './clipboard.js';
 const $=id=>document.getElementById(id),grid=$('grid'),entry=$('entry');let book=null,original=null,name='',tab=0,r=1,c=1,anchor=[1,1],rowStart=1,colStart=1,dirty=false,saveTimer=null,epoch=0,saveQueue=Promise.resolve(),lastSaved=null,lastExport=null,draft=false,inline=null,lastCellTap=null,mode='cells',clipboardWaiting=false;
 const history=new EditHistory();let richClip=null,valueClip=null,cutClip=null,addressJumpUntil=0,layoutTab=-1,resizeAxis="column",lastResizeTap=null,resizeDrag=null;
@@ -34,11 +34,11 @@ function ensureGrid(){
 function revealCell(){ensureGrid();if(mode!=='columns')grid.scrollTop=ensureVisible(geometry.rows,r,grid.scrollTop,grid.clientHeight,HEAD);if(mode!=='rows')grid.scrollLeft=ensureVisible(geometry.cols,c,grid.scrollLeft,grid.clientWidth,GUTTER);positionProxy()}
 function place(node,x,y,w,h){Object.assign(node.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})}
 
-function formulaEditor(){return document.activeElement===inline?inline:entry}
+function formulaEditor(){return document.activeElement===inline?inline:document.activeElement===entry?entry:refPick?.editor??inline??entry}
 function formulaPicking(){if(!book||!draft||!entry.value.startsWith('='))return false;let ed=formulaEditor();return !!refPick||referenceSlot(entry.value,ed.selectionStart??entry.value.length)}
 function startReference(rr,cc,extend=false){
  if(!formulaPicking())return false;
- if(!refPick){let ed=formulaEditor(),pos=ed.selectionStart??entry.value.length,end=ed.selectionEnd??pos;refPick={prefix:entry.value.slice(0,pos),suffix:entry.value.slice(end),a:[rr,cc],b:[rr,cc]}}
+ if(!refPick){let ed=formulaEditor(),pos=ed.selectionStart??entry.value.length,end=ed.selectionEnd??pos;refPick={prefix:entry.value.slice(0,pos),suffix:entry.value.slice(end),a:[rr,cc],b:[rr,cc],editor:ed}}
  else if(!extend){refPick.a=[rr,cc];refPick.b=[rr,cc]}
  refPick.b=[rr,cc];return updateReference()
 }
@@ -46,13 +46,26 @@ function updateReference(){
  if(!refPick)return false;
  const result=referenceText(refPick.prefix,refPick.suffix,refPick.a,refPick.b);
  entry.value=result.text;if(inline)inline.value=result.text;draft=true;setEditing(true);note('Selecting formula references — complete formula, then Return');
- safeFocus(entry);entry.setSelectionRange(result.caret,result.caret);paintViewport();return true
+ // Keep the original keyboard editor, and synchronize both carets. Do not
+ // transfer focus to the formula bar mid-expression on iPad.
+ const ed=refPick.editor??formulaEditor();safeFocus(ed);
+ entry.setSelectionRange(result.caret,result.caret);if(inline)inline.setSelectionRange(result.caret,result.caret);
+ paintViewport();return true
 }
 function formulaKeyPick(e){
  const dir={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]}[e.key];if(!dir||!formulaPicking()||e.metaKey||e.ctrlKey||e.altKey)return false;
  ensureGrid();let p=refPick?.b??[r,c];let rr=visibleIndex(geometry.rows,p[0]+dir[0],dir[0]<0?-1:1),cc=visibleIndex(geometry.cols,p[1]+dir[1],dir[1]<0?-1:1);
  if(!startReference(rr,cc,e.shiftKey))return false;
  grid.scrollTop=ensureVisible(geometry.rows,rr,grid.scrollTop,grid.clientHeight,HEAD);grid.scrollLeft=ensureVisible(geometry.cols,cc,grid.scrollLeft,grid.clientWidth,GUTTER);paintViewport();e.preventDefault();e.stopPropagation();return true
+}
+// Complete the picked reference before accepting an operator. This avoids
+// stale Safari selection/caret state replacing a reference on the next click.
+function referenceOperator(e){
+ if(!refPick||e.metaKey||e.ctrlKey||e.altKey||e.isComposing||!['+','-','*','/',',',')','('].includes(e.key))return false;
+ const ref=referenceText(refPick.prefix,refPick.suffix,refPick.a,refPick.b),ed=refPick.editor??formulaEditor(),at=ref.caret+1;
+ const value=ref.text.slice(0,ref.caret)+e.key+ref.text.slice(ref.caret);
+ refPick=null;entry.value=value;if(inline)inline.value=value;draft=true;safeFocus(ed);
+ entry.setSelectionRange(at,at);if(inline)inline.setSelectionRange(at,at);paintViewport();setEditing(true);note('Uncommitted cell edit');e.preventDefault();e.stopPropagation();return true;
 }
 function referenceHit(e){
  const g=grid.getBoundingClientRect(),x=e.clientX-g.left-GUTTER+grid.scrollLeft,y=e.clientY-g.top-HEAD+grid.scrollTop;
@@ -61,10 +74,14 @@ function referenceHit(e){
 function formulaPointerDown(e){
  if(e.button!==0||!e.target.closest?.('[data-cell]')||!formulaPicking())return;
  e.preventDefault();e.stopPropagation();let [rr,cc]=coord(e.target.closest('[data-cell]').dataset.cell);
- if(startReference(rr,cc,e.shiftKey)){refDrag={id:e.pointerId};try{grid.setPointerCapture(e.pointerId)}catch{}refClickUntil=Date.now()+500}
+ if(startReference(rr,cc,e.shiftKey)){refDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};try{grid.setPointerCapture(e.pointerId)}catch{}refClickUntil=Date.now()+500}
 }
 function formulaPointerMove(e){if(refDrag?.id!==e.pointerId||!refPick)return;
- e.preventDefault();let [rr,cc]=referenceHit(e);if(refPick.b[0]!==rr||refPick.b[1]!==cc){refPick.b=[rr,cc];updateReference()}
+ e.preventDefault();
+ // A stationary click/tap is one cell, even if release coordinates straddle
+ // a boundary or the virtual viewport was repainted after pointerdown.
+ if(!refDrag.moved&&Math.hypot(e.clientX-refDrag.x,e.clientY-refDrag.y)<8)return;
+ refDrag.moved=true;let [rr,cc]=referenceHit(e);if(refPick.b[0]!==rr||refPick.b[1]!==cc){refPick.b=[rr,cc];updateReference()}
 }
 function formulaPointerUp(e){if(refDrag?.id!==e.pointerId)return;formulaPointerMove(e);refDrag=null;refClickUntil=Date.now()+500;e.preventDefault();e.stopPropagation()}
 
@@ -104,9 +121,9 @@ grid.addEventListener('pointermove',formulaPointerMove,{passive:false});
 grid.addEventListener('pointerup',formulaPointerUp,true);
 grid.addEventListener('pointercancel',()=>{refDrag=null});
 function render(preserveViewport=false){
- if(!book)return;refPick=null;refDrag=null;grid.classList.remove('formula-picking');if(inline){inline.remove();inline=null}let s=sheet();
+ if(!book)return;refPick=null;refDrag=null;refClickUntil=0;grid.classList.remove('formula-picking');if(inline){inline.remove();inline=null}let s=sheet();
  $('book').textContent=name;$('book').title=name;$('meta').textContent=book.sheets.length+' worksheet'+(book.sheets.length===1?'':'s')+' · '+s.name+' · '+s.maxR.toLocaleString()+' × '+s.maxC+' extent';
- $('address').value=address();let cell=s.cells.get(address());entry.value=cell?.formula?cell.raw:(typeof cell?.raw==='string'&&cell.raw.startsWith('=')?"'"+cell.raw:rawText(cell?.raw));draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;
+ $('address').value=address();entry.value=cellEditText(book,tab,r,c);draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;
  let b=selectionBounds();updateStructureButtons();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':b.r1===b.r2&&b.c1===b.c2?address():colName(b.c1)+b.r1+':'+colName(b.c2)+b.r2;
  entry.disabled=$('apply').disabled=$('editCell').disabled=book.blocked||restrictedCell(s,r,c);$('save').disabled=$('export').disabled=book.blocked;
  $('tabs').replaceChildren(...book.sheets.map((sh,i)=>{let b=document.createElement('button');b.textContent=sh.name;b.classList.toggle('active',tab===i);b.onclick=()=>{if(structuralBusy||draft&&!apply())return;lastCellTap=null;tab=i;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';render();focusGrid()};return b}));
@@ -124,7 +141,7 @@ function startInline(initial=null){
  if(initial!==null){entry.value=initial;draft=true;grid.classList.toggle('formula-picking',initial.startsWith('='));note('Uncommitted cell edit')}
  input.addEventListener('input',()=>{if(refPick){refPick=null;paintViewport()}entry.value=input.value;draft=true;grid.classList.toggle('formula-picking',entry.value.startsWith('='));setEditing(true);note('Uncommitted cell edit')});
  input.addEventListener('beforeinput',e=>{if(e.data==='\t'&&!e.isComposing){e.preventDefault();finishEdit('Tab',false)}});
- input.addEventListener('click',e=>e.stopPropagation());
+ input.addEventListener('click',e=>{if(refPick){refPick=null;paintViewport()}e.stopPropagation()});
  for(let ev of ['copy','paste','cut'])input.addEventListener(ev,e=>e.stopPropagation());
  safeFocus(input);if(initial===null)stableScroll(()=>input.select());else stableScroll(()=>input.setSelectionRange(input.value.length,input.value.length));
 }
@@ -165,14 +182,14 @@ async function loadFixture(file){try{let res=await fetch('fixtures/'+file);if(!r
 $('open').onclick=()=>$('file').click();$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>64*1024*1024)throw Error('File exceeds prototype limit');await load(await f.arrayBuffer(),f.name)}catch(err){message('Open failed: '+err.message)}finally{e.target.value=''}};
 $('sample').onclick=()=>loadFixture('Sample.xlsx');$('blank').onclick=()=>loadFixture('Blank.xlsx');$('save').onclick=()=>{if(!draft||apply())save()};$('apply').onclick=apply;
 $('editCell').onclick=()=>startInline();$('editNext').onclick=()=>finishEdit('Tab',false);$('cancel').onclick=cancelDraft;
-entry.oninput=()=>{if(refPick){refPick=null;paintViewport()}if(inline)inline.value=entry.value;draft=true;grid.classList.toggle('formula-picking',entry.value.startsWith('='));setEditing(true);note('Uncommitted cell edit')};entry.onfocus=()=>{if(book&&!book.blocked&&!entry.disabled)setEditing(true)};entry.addEventListener('click',()=>safeFocus(entry));$('address').addEventListener('click',()=>safeFocus($('address')));
+entry.oninput=()=>{if(refPick){refPick=null;paintViewport()}if(inline)inline.value=entry.value;draft=true;grid.classList.toggle('formula-picking',entry.value.startsWith('='));setEditing(true);note('Uncommitted cell edit')};entry.onfocus=()=>{if(book&&!book.blocked&&!entry.disabled)setEditing(true)};entry.addEventListener('click',()=>{if(refPick){refPick=null;paintViewport()}safeFocus(entry)});$('address').addEventListener('click',()=>safeFocus($('address')));
 let restoreGridFocus=false;function resumed(){lastCellTap=null;clipboardWaiting=false;needsRefocus=true;const a=document.activeElement;if(a===proxy||a===entry||a===inline)a?.blur();schedulePaint();if(restoreGridFocus&&book&&!draft&&!inline){restoreGridFocus=false;requestAnimationFrame(()=>{if(!document.hidden)focusGrid()})}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){restoreGridFocus=document.activeElement===proxy;richClip=null;valueClip=null;cutClip=null;structureSource=null;updateStructureButtons()}else resumed()});window.addEventListener('pageshow',resumed);window.addEventListener('focus',()=>{lastCellTap=null;needsRefocus=true});
 function finishEdit(key,shift){if(!book||book.blocked)return;if(draft&&!apply())return;if(inline){inline.remove();inline=null}moveAfter(key,shift);focusGrid()}
 function editKey(e){
  if(!book||e.isComposing||!(e.target===inline||e.target===entry||(inline&&document.activeElement===inline)||document.activeElement===entry))return;
  let key=e.code==='Tab'||e.keyCode===9?'Tab':e.code==='Enter'||e.keyCode===13?'Enter':e.key==='Unidentified'?e.code:e.key;
- if(formulaKeyPick(e))return;
+ if(referenceOperator(e)||formulaKeyPick(e))return;
  if(key==='Escape'||((e.metaKey||e.ctrlKey)&&key==='.')){e.preventDefault();e.stopPropagation();cancelDraft();return}
  if(key==='Enter'||key==='Tab'){e.preventDefault();e.stopPropagation();finishEdit(key,e.shiftKey)}
 }
@@ -396,7 +413,7 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_P211'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_P212'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';
