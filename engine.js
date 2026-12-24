@@ -482,6 +482,13 @@ export async function formatCells(book,index,b,patch,mode='cells'){
   if(axis==='column'){let m=columnMap(s);for(let c=b.c1;c<=b.c2;c++){let a=m.get(c)||{};m.set(c,{...a,style:String(patched(+(a.style||0)))})}writeColumns(s,m)}
   else{for(let r=b.r1;r<=b.r2;r++){let n=rowNode(s,r);n.attrs.s=String(patched(+(n.attrs.s||0)));n.attrs.customFormat='1'}sortRows(s)}
  }else for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++)add(r,c,s.cells.get(colName(c)+r));
+ if(patch.size!==undefined){
+  const minimum=Math.min(409.5,Math.ceil(patch.size*1.15+2)),rows=new Set(edits.map(x=>coord(x.address)[0]));
+  if(axis==='row'||!axis)for(let r=b.r1;r<=b.r2;r++)rows.add(r);
+  const def=+(one(s.root,'sheetFormatPr')?.attrs.defaultRowHeight??15);
+  for(const r of rows){const old=s.rowMap.get(r),height=+(old?.attrs.ht??def);if(minimum>height){const n=rowNode(s,r);n.attrs.ht=String(minimum);n.attrs.customHeight='1'}}
+  sortRows(s);
+ }
  candidate.entries.set('xl/styles.xml',encode(candidate.styleRoot));candidate.entries.set(s.p,encode(s.root));
  if(edits.length)editMany(candidate,index,edits);return checkedResult(candidate)
 }
@@ -509,4 +516,24 @@ export async function newBlankWorkbook(bytes){
  const font=kids(one(b.styleRoot,'fonts'),'font')[0];if(!font)throw Error('Blank template lacks a font.');
  for(const [tag,v] of [['name','Arial'],['sz','11'],['family','2']]){let n=one(font,tag);if(n)n.attrs.val=v;else font.children.push(el(tag,{val:v}))}
  font.children=font.children.filter(n=>local(n)!=='scheme');b.entries.set('xl/styles.xml',encode(b.styleRoot));return exportBook(b)
+}
+
+// P2.11: visibility changes preserve values, references and existing dimensions.
+export async function setAxisVisibility(book,index,axis,first,last,hide,all=false){
+ if(book.blocked||!['row','column'].includes(axis)||typeof hide!=='boolean'||(all&&hide))throw Error('Invalid visibility change.');
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index],isCol=axis==='column',limit=isCol?colLimit(s):rowLimit(s);
+ if(!all&&(!Number.isInteger(first)||!Number.isInteger(last)||first<1||last>limit||last<first||last-first+1>15000))throw Error('Invalid selection (maximum 15,000 headers).');
+ const yes=a=>['1','true'].includes(a?.hidden),fmt=one(s.root,'sheetFormatPr')?.attrs||{};
+ if(isCol){
+  const m=columnMap(s);
+  if(hide){let visible=0;for(let n=1;n<=limit;n++)if(!yes(m.get(n))&&(n<first||n>last))visible++;if(!visible)throw Error('At least one column must remain visible.')}
+  if(all){for(const a of m.values())if(yes(a))a.hidden='0'}
+  else for(let n=first;n<=last;n++){let a=m.get(n);if(!a&&!hide)continue;m.set(n,{...(a||{width:String(fmt.defaultColWidth??12)}),hidden:hide?'1':'0'})}
+  writeColumns(s,m);
+ }else{
+  if(hide){let visible=0;for(let n=1;n<=limit;n++)if(!yes(s.rowMap.get(n)?.attrs)&&(n<first||n>last))visible++;if(!visible)throw Error('At least one row must remain visible.')}
+  if(all){for(const n of s.rowMap.values())if(yes(n.attrs))n.attrs.hidden='0'}
+  else for(let n=first;n<=last;n++){let row=s.rowMap.get(n);if(!row&&!hide)continue;row=row||rowNode(s,n);row.attrs.hidden=hide?'1':'0'}sortRows(s);
+ }
+ candidate.entries.set(s.p,encode(s.root));return checkedResult(candidate);
 }

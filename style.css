@@ -93,3 +93,17 @@ aside{display:none}
 #fontSize,#decimals{width:62px;padding:3px 5px;font-size:13px}
 .full-worksheet .format-strip{display:none}
 .vcell{font-family:Arial,sans-serif}
+
+/* P2.11 — compact header/footer, separate resize target and formula pick overlay. */
+.brand{min-width:0;max-width:min(36%,440px)}.brand>div{min-width:0}.brand #book{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin:1px 0 0}
+.status-footer{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:center;justify-content:flex-start;padding:3px 7px;border-top:1px solid var(--line);background:#f6f8fa;font-size:11px;color:#526b7c;min-height:24px}
+.status-footer #saveStatus{margin-left:auto}.status-footer #warningToggle{margin:0;min-height:25px;padding:3px 7px;font-size:11px}.full-worksheet .status-footer #meta,.full-worksheet .status-footer #exportStatus{display:none}
+.full-worksheet .brand span{display:block;font-size:10px}
+.vrow{padding-left:6px;padding-bottom:0}.resize-handle.row{width:23px;height:10px;left:0;bottom:0;cursor:row-resize;border-radius:2px;background:linear-gradient(to bottom,transparent 45%,#6a8fa8 45%,#6a8fa8 70%,transparent 70%);border-right:1px solid #9eafbb}
+.resize-handle.row:hover{background:#286a9180}.vrow.hidden-before{border-top:3px double #bd800d}.vrow.hidden-after{border-bottom:3px double #bd800d}.vcol.hidden-before{border-left:3px double #bd800d}.vcol.hidden-after{border-right:3px double #bd800d}
+.vcell.formula-reference{box-shadow:inset 0 0 0 999px #2f9d6550,inset 0 0 0 2px #248751;outline:1px solid #248751;outline-offset:-1px}
+@media(max-width:700px){.brand{max-width:100%}.status-footer{font-size:10px}}
+
+.vrow .resize-handle.row{max-width:42%}
+
+.gridwrap.formula-picking .vcell{touch-action:none;cursor:crosshair}

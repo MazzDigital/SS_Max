@@ -42,3 +42,10 @@ export function stylePalette(root,themeRoot){
 }
 
 export function fontStack(name){const n=String(name||'Arial').replace(/["\\;{}]/g,'');return n.toLowerCase()==='calibri'? '"Calibri", "Arial", sans-serif': '"'+n+'", '+(/times|serif/i.test(n)?'serif':/courier|mono/i.test(n)?'monospace':'Arial, sans-serif')}
+export function visibleIndex(a,n,dir=1){
+ n=clamp(n,1,a.count);
+ if(a.sizes[n]>0)return n;
+ for(let i=n+dir;i>=1&&i<=a.count;i+=dir)if(a.sizes[i]>0)return i;
+ for(let i=n-dir;i>=1&&i<=a.count;i-=dir)if(a.sizes[i]>0)return i;
+ return n;
+}

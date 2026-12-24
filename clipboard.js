@@ -76,3 +76,16 @@ export function pasteCapturedValues(book,tab,r,c,clip,maxR,maxC){
  if(edits.some(x=>typeof x.raw==='string'&&/^#(?:DIV\/0!|VALUE!|REF!|CYCLE!|NAME\?|NUM!|ERROR!|N\/A)$/.test(x.raw)))throw Error('Clipboard contains error values. Correct errors before pasting values.');
  editMany(book,tab,edits);return edits.length;
 }
+
+// Range entry helpers; preserve typed prefix/suffix, never commit a formula here.
+export function referenceSlot(text,pos){
+ if(typeof text!=='string'||text[0]!=='='||!Number.isInteger(pos)||pos<1||pos>text.length)return false;
+ return /[=(,+\-*/]\s*$/.test(text.slice(0,pos));
+}
+export function referenceLabel(a,b){
+ const r1=Math.min(a[0],b[0]),r2=Math.max(a[0],b[0]),c1=Math.min(a[1],b[1]),c2=Math.max(a[1],b[1]);
+ let first=colName(c1)+r1,last=colName(c2)+r2;return first===last?first:first+':'+last;
+}
+export function referenceText(prefix,suffix,a,b){
+ let ref=referenceLabel(a,b);return {text:prefix+ref+suffix,caret:prefix.length+ref.length};
+}
