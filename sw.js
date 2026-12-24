@@ -1,15 +1,15 @@
-// P2.9 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v9';
+// P2.10 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-phase2-v10';
 const HASHES={
- "./": "c97ea9d9f385eeffd1757245c846eee301f16255baed07973bb4837134f3a6ad",
- "index.html": "c97ea9d9f385eeffd1757245c846eee301f16255baed07973bb4837134f3a6ad",
- "style.css": "9fbeff38f54659a1d6463fc78f286c705dce2520a54575518dd3ef0514a6cc85",
+ "./": "9072f14bd99af59ce2ba293c9894bfb77c492e90caf12103ea21b3160b18be40",
+ "index.html": "9072f14bd99af59ce2ba293c9894bfb77c492e90caf12103ea21b3160b18be40",
+ "style.css": "35972cdafe7b2091e35d75de3c90b0baba8dbe82a55fd1708409d250f4e20b91",
  "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "1484735a8558be5a317670c5ff55b7cd1ef87fe1ab2bf559ce2646fca0b8fa9e",
- "engine.js": "8f5b2b82fb7cf9de95c92a70e9b6393b613b3ef5f3add54aa71cf0c5bee47920",
- "clipboard.js": "c984ec59cff50e7088f297c768e6978c579ac0a4d784dd571b051b812d0cb982",
+ "app.js": "0cd384b624b5ff5a02ded6108398fa71d0fb843f2811d53c41d436c3d74e119b",
+ "engine.js": "681301a3c86fd23eb5f9de2f0dd29af7b699b8263d9b37ea55411a0506e89a61",
+ "clipboard.js": "851690192c0147a1a4f3150094fbdb82bc8db8f8bbba6af076a1e40a9b7a93a1",
  "formats.js": "d7ae4a38e9d6943ed74204bc7c03930830f8d945daff955eb1007f31cc6a0561",
- "grid-view.js": "d4868c4566a122d5394d7a61ad6ddbaeb1334b40aa45742326df222fc9ffba8c",
+ "grid-view.js": "e0c5486636083108252d7a57f7b2158387bbed0ccde2922b512b07ccea617a6c",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
  "manifest.webmanifest": "72b4c8dec0b47f2f278180be0dabb72bd1c8f84cc2e738ac41b5b4ea287340d8",
  "icon.png": "fe3c0cee3483c2debde8c04506c44775e0a89c83e42800a672601bc8f543c69c",
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P29'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_P210'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

@@ -15,7 +15,7 @@ export function ensureVisible(a,i,scroll,size,header){const start=a.offsets[i-1]
 export function sheetGeometry(root,rows,cols,scale=1){
  const fmt=one(root,'sheetFormatPr')?.attrs||{},defH=clamp(numeric(fmt.defaultRowHeight,15)*4/3,18,600),defW=clamp(numeric(fmt.defaultColWidth,12)*7+5,24,800);
  const rowRanges=kids(one(root,'sheetData'),'row').filter(n=>n.attrs.ht!==undefined||yes(n.attrs.hidden)).map(n=>({first:+n.attrs.r,last:+n.attrs.r,size:yes(n.attrs.hidden)?0:clamp(numeric(n.attrs.ht,15)*4/3,12,600)}));
- const colRanges=kids(one(root,'cols'),'col').map(n=>({first:+n.attrs.min,last:+n.attrs.max,size:yes(n.attrs.hidden)?0:clamp(numeric(n.attrs.width,12)*7+5,16,800)}));
+ const colRanges=kids(one(root,'cols'),'col').map(n=>({first:+n.attrs.min,last:+n.attrs.max,size:yes(n.attrs.hidden)?0:clamp(numeric(n.attrs.width,numeric(fmt.defaultColWidth,12))*7+5,16,800)}));
  return {rows:axis(rows,defH*scale,rowRanges.map(x=>({...x,size:x.size*scale}))),cols:axis(cols,defW*scale,colRanges.map(x=>({...x,size:x.size*scale})))};
 }
 const indexed=['000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','000000','FFFFFF','FF0000','00FF00','0000FF','FFFF00','FF00FF','00FFFF','800000','008000','000080','808000','800080','008080','C0C0C0','808080','9999FF','993366','FFFFCC','CCFFFF','660066','FF8080','0066CC','CCCCFF','000080','FF00FF','FFFF00','00FFFF','800080','800000','008080','0000FF','00CCFF','CCFFFF','CCFFCC','FFFF99','99CCFF','FF99CC','CC99FF','FFCC99','3366FF','33CCCC','99CC00','FFCC00','FF9900','FF6600','666699','969696','003366','339966','003300','333300','993300','993366','333399','333333'];
@@ -32,10 +32,13 @@ export function stylePalette(root,themeRoot){
   if(one(font,'b')&&!['0','false'].includes(one(font,'b').attrs.val))out.fontWeight='700';
   if(one(font,'i')&&!['0','false'].includes(one(font,'i').attrs.val))out.fontStyle='italic';
   if(one(font,'u')&&one(font,'u').attrs.val!=='none')out.textDecoration='underline';
-  let size=+one(font,'sz')?.attrs.val;if(Number.isFinite(size)&&size>0)out.fontSize=clamp(size*4/3,8,72)+'px';
+  let size=+one(font,'sz')?.attrs.val;if(Number.isFinite(size)&&size>0)out.fontSize=clamp(size*4/3,8,96)+'px';
+  let fname=one(font,'name')?.attrs.val;if(fname)out.fontFamily=fontStack(fname);
   let bg=fill?.attrs.patternType==='solid'?colorOf(one(fill,'fgColor')):null;if(bg)out.backgroundColor=bg;
   if(['left','center','right'].includes(align.horizontal))out.textAlign=align.horizontal;
   for(const side of ['left','right','top','bottom']){let node=one(border,side),style=node?.attrs.style;if(style&&style!=='none')out['border'+side[0].toUpperCase()+side.slice(1)]=(style==='medium'||style==='thick'?'2px':'1px')+' '+(style==='dashed'?'dashed':style==='dotted'?'dotted':'solid')+' '+(colorOf(one(node,'color'))||'#314352')}
   return out;
  });
 }
+
+export function fontStack(name){const n=String(name||'Arial').replace(/["\\;{}]/g,'');return n.toLowerCase()==='calibri'? '"Calibri", "Arial", sans-serif': '"'+n+'", '+(/times|serif/i.test(n)?'serif':/courier|mono/i.test(n)?'monospace':'Arial, sans-serif')}

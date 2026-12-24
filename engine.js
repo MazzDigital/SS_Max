@@ -154,7 +154,7 @@ export function editMany(book,index,edits,{restore=false}={}){
 }
 export function edit(book,index,address,raw,formula=typeof raw==='string'&&raw.startsWith('=')){editMany(book,index,[{address,raw,formula}])}
 export function styleIndex(s,r,c){
- const cell=s.cells.get(colName(c)+r);if(cell?.style!==undefined)return cell.style;if(cell?.node)return +(cell.node.attrs.s||0);
+ const cell=s.cells.get(colName(c)+r);if(cell?.style!==undefined)return cell.style;if(cell?.node?.attrs.s!==undefined)return +cell.node.attrs.s;
  const row=s.rowMap.get(r);if(row?.attrs.customFormat==='1'&&row.attrs.s!==undefined)return +row.attrs.s;
  const column=kids(one(s.root,'cols'),'col').find(n=>c>=+n.attrs.min&&c<=+n.attrs.max);
  return +(column?.attrs.style||0);
@@ -374,7 +374,7 @@ export async function resizeDimensions(book,index,axis,sizes){
  // Directly serialize dimension metadata; existing formulas/data unchanged.
  candidate.entries.set(s.p,encode(s.root));return checkedResult(candidate);
 }
-export async function moveCells(book,from,b,to,r,c){
+export async function moveCells(book,from,b,to,r,c,dimensions=null){
  if(book.blocked)throw Error('Read-only workbook');
  let candidate=await openBook(exportBook(book)),src=candidate.sheets[from],dst=candidate.sheets[to],dr=r-b.r1,dc=c-b.c1,d={r1:r,r2:r+b.r2-b.r1,c1:c,c2:c+b.c2-b.c1};
  checkRect(src,b);checkRect(dst,d);if((b.r2-b.r1+1)*(b.c2-b.c1+1)>30000)throw Error('Move limited to 30,000 cells');
@@ -399,5 +399,114 @@ export async function moveCells(book,from,b,to,r,c){
  for(const [address,raw] of rewritten){let x=src.cells.get(address);se.set(address,{address,raw,formula:true,style:x.style})}
  for(let rr=b.r1;rr<=b.r2;rr++)for(let cc=b.c1;cc<=b.c2;cc++){let address=colName(cc)+rr;if(from!==to||!contains(d,rr,cc))se.set(address,{address,raw:null,formula:false,style:0})}
  for(let rr=b.r1;rr<=b.r2;rr++)for(let cc=b.c1;cc<=b.c2;cc++){let old=colName(cc)+rr,x=src.cells.get(old),address=colName(cc+dc)+(rr+dr);de.set(address,{address,raw:rewritten.get(old)??x?.raw??null,formula:!!x?.formula,style:styleIndex(src,rr,cc)})}
- editMany(candidate,from,[...se.values()]);if(from!==to)editMany(candidate,to,[...de.values()]);return checkedResult(candidate);
+ editMany(candidate,from,[...se.values()]);if(from!==to)editMany(candidate,to,[...de.values()]);let result=await checkedResult(candidate);return dimensions?applyDimensions(result.book,to,r,c,dimensions):result;
+}
+
+// P2.10: font/number style patches, inherited header formatting and native dimensions.
+export const FONT_CHOICES=['Arial','Helvetica','Times New Roman','Courier New','Calibri'];
+function columnMap(s){
+ const m=new Map();for(const n of kids(one(s.root,'cols'),'col'))for(let i=+n.attrs.min;i<=+n.attrs.max;i++){let a={...n.attrs};delete a.min;delete a.max;m.set(i,a)}return m
+}
+function writeColumns(s,m){
+ let cols=one(s.root,'cols');if(!cols){cols=el('cols');s.root.children.splice(s.root.children.indexOf(s.data),0,cols)}
+ let segments=[];for(const [n,a] of [...m].sort((a,b)=>a[0]-b[0])){let sig=JSON.stringify(a),p=segments.at(-1);if(p&&p.last===n-1&&p.sig===sig)p.last=n;else segments.push({first:n,last:n,a,sig})}
+ cols.children=segments.map(x=>el('col',{...x.a,min:String(x.first),max:String(x.last)}));
+}
+function rowNode(s,n){let x=s.rowMap.get(n);if(!x){x=el('row',{r:String(n)});s.rowMap.set(n,x);s.data.children.push(x)}return x}
+function sortRows(s){s.data.children.sort((a,b)=>local(a)==='row'&&local(b)==='row'?+a.attrs.r-+b.attrs.r:local(a)==='row'?-1:local(b)==='row'?1:0)}
+export function makeNumberFormat(kind,decimal=2){
+ if(!Number.isInteger(decimal)||decimal<0||decimal>10)throw Error('Select 0–10 decimal places.');
+ const frac=decimal?'.'+'0'.repeat(decimal):'';
+ const f={General:'General',Number:'#,##0'+frac,Currency:'"$"#,##0'+frac,Percentage:'0'+frac+'%',Date:'m/d/yyyy',Text:'@'}[kind];
+ if(!f)throw Error('Unsupported number format.');return f;
+}
+export function captureDimensions(book,index,b,mode){
+ if(!['rows','columns'].includes(mode))return null;
+ let s=book.sheets[index],fmt=one(s.root,'sheetFormatPr')?.attrs||{},axis=mode==='columns'?'column':'row',first=axis==='column'?b.c1:b.r1,last=axis==='column'?b.c2:b.r2;
+ if(last-first+1>256)throw Error('Copy up to 256 rows or columns.');
+ const cols=axis==='column'?columnMap(s):null;
+ return {axis,values:Array.from({length:last-first+1},(_,i)=>axis==='column'?String(cols.get(first+i)?.width??fmt.defaultColWidth??12):String(s.rowMap.get(first+i)?.attrs.ht??fmt.defaultRowHeight??15)),styles:Array.from({length:last-first+1},(_,i)=>axis==='column'?(cols.get(first+i)?.style??null):(s.rowMap.get(first+i)?.attrs.customFormat==='1'?s.rowMap.get(first+i)?.attrs.s??null:null))};
+}
+export async function applyDimensions(book,index,r,c,dimensions){
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index],{axis,values}=dimensions,first=axis==='column'?c:r;
+ if(!['row','column'].includes(axis)||!values.length||values.length>256||first+values.length-1>(axis==='column'?colLimit(s):rowLimit(s))||values.some(v=>!Number.isFinite(+v)||+v<0||+v>(axis==='column'?255:409.5)))throw Error('Unsupported copied dimensions');
+ const styles=dimensions.styles;
+ if(styles&& (styles.length!==values.length||styles.some(v=>v!==null&&(!Number.isInteger(+v)||+v<0||+v>=candidate.formatXfs.length))))throw Error('Invalid inherited clipboard style.');
+ if(axis==='column'){let m=columnMap(s);values.forEach((v,i)=>{const a={...m.get(first+i),width:v,customWidth:'1',hidden:'0'};if(styles){if(styles[i]===null)delete a.style;else a.style=styles[i]}m.set(first+i,a)});writeColumns(s,m)}
+ else{values.forEach((v,i)=>{let n=rowNode(s,first+i);n.attrs.ht=v;n.attrs.customHeight='1';n.attrs.hidden='0';if(styles){if(styles[i]===null){delete n.attrs.s;delete n.attrs.customFormat}else{n.attrs.s=styles[i];n.attrs.customFormat='1'}}});sortRows(s)}
+ candidate.entries.set(s.p,encode(s.root));return checkedResult(candidate)
+}
+export async function formatCells(book,index,b,patch,mode='cells'){
+ if(book.blocked)throw Error('Read-only workbook');
+ const candidate=await openBook(exportBook(book)),s=candidate.sheets[index],xf=one(candidate.styleRoot,'cellXfs'),fonts=one(candidate.styleRoot,'fonts'),bases=kids(one(candidate.styleRoot,'cellStyleXfs'),'xf');
+ if(!xf||!fonts)throw Error('Workbook has no editable style table.');
+ if(patch.font!==undefined&&!FONT_CHOICES.includes(patch.font))throw Error('Unsupported font.');
+ if(patch.size!==undefined&&(!Number.isFinite(patch.size)||patch.size<8||patch.size>72))throw Error('Font size must be 8–72 pt.');
+ const code=patch.kind!==undefined?makeNumberFormat(patch.kind,patch.decimals??2):null;
+ const axis=mode==='columns'?'column':mode==='rows'?'row':null;
+ const area={...b};if(axis==='column'){area.r1=1;area.r2=1048576}else if(axis==='row'){area.c1=1;area.c2=16384}
+ if(s.restricted.some(x=>intersects(x,area)))throw Error('Selection contains protected cells. No changes made.');
+ checkRect(s,b);
+ if(!axis&&(b.r2-b.r1+1)*(b.c2-b.c1+1)>30000)throw Error('Select at most 30,000 cells.');
+ if(axis&&(axis==='column'?b.c2-b.c1+1:b.r2-b.r1+1)>256)throw Error('Select up to 256 rows or columns.');
+ let numId=null;
+ if(code!==null){
+  if(code==='General')numId=0;else if(code==='@')numId=49;
+  else if(code==='m/d/yyyy'||code.startsWith('"$"')||code.includes('#,##')||code.endsWith('%')){
+   let nf=one(candidate.styleRoot,'numFmts');if(!nf){nf=el('numFmts',{count:'0'});candidate.styleRoot.children.unshift(nf)}
+   let all=kids(nf,'numFmt'),match=all.find(n=>n.attrs.formatCode===code);numId=match?+match.attrs.numFmtId:Math.max(163,...all.map(n=>+n.attrs.numFmtId))+1;
+   if(!match){if(numId>65535)throw Error('Number format limit');nf.children.push(el('numFmt',{numFmtId:String(numId),formatCode:code}));nf.attrs.count=String(all.length+1)}
+  }
+ }
+ const initial=kids(xf,'xf'),map=new Map(),edits=[];
+ function appendUnique(parent,tag,node){let all=kids(parent,tag),key=xml(node),i=all.findIndex(n=>xml(n)===key);if(i===-1){if(all.length>=64000)throw Error('Style table limit');i=all.length;parent.children.push(node);parent.attrs.count=String(i+1)}return i}
+ function patched(id){
+  if(map.has(id))return map.get(id);
+  const old=initial[id];if(!old)throw Error('Invalid source style');const copy=structuredClone(old);
+  if(patch.font!==undefined||patch.size!==undefined){
+   const f=kids(fonts,'font')[+(copy.attrs.fontId??bases[+copy.attrs.xfId]?.attrs.fontId??0)];if(!f)throw Error('Invalid font style');
+   const fc=structuredClone(f);
+   const set=(tag,val)=>{const n=one(fc,tag);if(n)n.attrs.val=String(val);else fc.children.push(el(tag,{val:String(val)}))};
+   if(patch.font!==undefined){set('name',patch.font);fc.children=fc.children.filter(n=>local(n)!=='scheme');set('family',patch.font==='Times New Roman'?1:patch.font==='Courier New'?3:2)}
+   if(patch.size!==undefined)set('sz',patch.size);
+   copy.attrs.fontId=String(appendUnique(fonts,'font',fc));copy.attrs.applyFont='1';
+  }
+  if(numId!==null){copy.attrs.numFmtId=String(numId);copy.attrs.applyNumberFormat='1'}
+  const i=appendUnique(xf,'xf',copy);if(i>=candidate.formatXfs.length)candidate.formatXfs[i]=code??candidate.formatXfs[id];map.set(id,i);return i
+ }
+ const add=(r,c,x)=>edits.push({address:colName(c)+r,raw:x?.raw??null,formula:!!x?.formula,style:patched(styleIndex(s,r,c))});
+ if(axis){
+  // Update explicit cells before applying the inherited default; no huge blank-cell expansion.
+  for(const [a,x] of s.cells){let [r,c]=coord(a);if(contains(area,r,c))add(r,c,x)}
+  if(edits.length>30000)throw Error('Selection exceeds 30,000 stored cells.');
+  if(axis==='column'){let m=columnMap(s);for(let c=b.c1;c<=b.c2;c++){let a=m.get(c)||{};m.set(c,{...a,style:String(patched(+(a.style||0)))})}writeColumns(s,m)}
+  else{for(let r=b.r1;r<=b.r2;r++){let n=rowNode(s,r);n.attrs.s=String(patched(+(n.attrs.s||0)));n.attrs.customFormat='1'}sortRows(s)}
+ }else for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++)add(r,c,s.cells.get(colName(c)+r));
+ candidate.entries.set('xl/styles.xml',encode(candidate.styleRoot));candidate.entries.set(s.p,encode(s.root));
+ if(edits.length)editMany(candidate,index,edits);return checkedResult(candidate)
+}
+
+// Interpret explicit dates/percentages only in applicable formatted cells.
+export function formattedInput(book,index,r,c,text){
+ const code=book.formatXfs[styleIndex(book.sheets[index],r,c)]??'General';
+ if(code==='@')return {raw:text===''?null:text.startsWith("'")?text.slice(1):text,formula:false};
+ if(text.startsWith('='))return {raw:text,formula:true};
+ if(text.startsWith("'"))return {raw:text.slice(1),formula:false};
+ if(/(?:y{2,4}|d{1,4})/i.test(code.replace(/"[^"]*"/g,''))&&!/[0#]/.test(code)){
+  let m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text),us=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if(m||us){let [y,mo,d]=m?m.slice(1).map(Number):[+us[3],+us[1],+us[2]],dt=new Date(Date.UTC(y,mo-1,d));
+   if(y<1900||dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)throw Error('Enter a valid date.');
+   let serial=(dt.getTime()-Date.UTC(book.date1904?1904:1899,book.date1904?0:11,book.date1904?1:31))/86400000;
+   if(!book.date1904&&serial>=60)serial++;if(serial<0)throw Error('Date precedes workbook date system.');return {raw:serial,formula:false}
+  }
+ }
+ if(code.includes('%')&&/^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(text)&&Number.isFinite(Number(text.slice(0,-1))))return {raw:Number(text.slice(0,-1))/100,formula:false};
+ return {raw:inputValue(text),formula:false};
+}
+export async function newBlankWorkbook(bytes){
+ const b=await openBook(bytes);
+ if(b.blocked||b.sheets.some(s=>[...s.cells.values()].some(c=>c.raw!==null&&c.raw!=='')))throw Error('Blank template is not empty.');
+ const font=kids(one(b.styleRoot,'fonts'),'font')[0];if(!font)throw Error('Blank template lacks a font.');
+ for(const [tag,v] of [['name','Arial'],['sz','11'],['family','2']]){let n=one(font,tag);if(n)n.attrs.val=v;else font.children.push(el(tag,{val:v}))}
+ font.children=font.children.filter(n=>local(n)!=='scheme');b.entries.set('xl/styles.xml',encode(b.styleRoot));return exportBook(b)
 }

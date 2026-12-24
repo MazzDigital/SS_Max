@@ -83,3 +83,13 @@ aside{display:none}
 @media(max-width:700px){header{padding:4px 7px}.brand img{width:26px;height:26px}.workhead{padding:4px 7px}.actions button{padding:4px 6px}.formula{gap:4px}.format-tools{border:0}.gridwrap{min-height:100px}.status{align-items:flex-start}}
 
 #resizeGuide{position:fixed;background:#286a91;z-index:100;pointer-events:none}
+
+/* P2.10: row label and resize handle are separate hit targets. */
+.vrow{padding:0 6px 3px 6px;display:flex;align-items:center;justify-content:flex-end;cursor:pointer}
+.resize-handle.row{left:0;bottom:0;width:100%;height:4px;background:linear-gradient(to bottom,transparent 50%,#8da5b5 50%);touch-action:none}
+.format-strip{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:4px 7px;border-bottom:1px solid var(--line);background:#f6f8fa}
+.format-strip select,.format-strip input{font:inherit;font-size:13px;min-height:30px;border:1px solid #b8c8d5;border-radius:5px;background:#fff;color:#183044;padding:3px 5px}
+.format-strip button{min-height:30px;padding:4px 7px;font-size:12px}
+#fontSize,#decimals{width:62px;padding:3px 5px;font-size:13px}
+.full-worksheet .format-strip{display:none}
+.vcell{font-family:Arial,sans-serif}

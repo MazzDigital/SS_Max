@@ -61,3 +61,18 @@ export function pasteCells(book,tab,r,c,clip,maxR,maxC){
  }
  editMany(book,tab,edits);return edits.length;
 }
+
+// Typed internal values: avoid TSV re-parsing, which would change text such as "001" or "123".
+export function captureValues(book,tab,b){
+ const s=book.sheets[tab],height=b.r2-b.r1+1,width=b.c2-b.c1+1;
+ if(height*width>MAX_CELLS)throw Error('Selection exceeds 30,000 cells.');
+ const cells=[];for(let r=b.r1;r<=b.r2;r++)for(let c=b.c1;c<=b.c2;c++)cells.push(s.calc.get(colName(c)+r)??null);
+ return {height,width,cells};
+}
+export function pasteCapturedValues(book,tab,r,c,clip,maxR,maxC){
+ if(!clip||clip.height*clip.width>MAX_CELLS||clip.cells.length!==clip.height*clip.width||r+clip.height-1>maxR||c+clip.width-1>maxC)throw Error('Paste exceeds worksheet extent. No changes made.');
+ let edits=clip.cells.map((raw,i)=>({address:colName(c+i%clip.width)+(r+Math.floor(i/clip.width)),raw,formula:false}));
+ // Preserve native error semantics rather than converting an error into ordinary text.
+ if(edits.some(x=>typeof x.raw==='string'&&/^#(?:DIV\/0!|VALUE!|REF!|CYCLE!|NAME\?|NUM!|ERROR!|N\/A)$/.test(x.raw)))throw Error('Clipboard contains error values. Correct errors before pasting values.');
+ editMany(book,tab,edits);return edits.length;
+}
