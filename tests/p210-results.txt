@@ -1,0 +1,84 @@
+=== tests/engine-test.mjs
+PASS =2+3*4
+PASS =(2+3)*4
+PASS =9-4
+PASS =8/2
+PASS =SUM(10,20,0)
+PASS =AVERAGE(10,20,0)
+PASS synthetic import editable
+PASS sheet names
+PASS budget total
+PASS finance total
+PASS dependent recalculation
+PASS text arithmetic error
+PASS cycle visible
+PASS divide by zero visible
+PASS text identifier preserved
+PASS new formula roundtrip
+PASS edited total roundtrip
+PASS styles part exact
+PASS untouched sheet part exact
+PASS blank workbook
+PASS blank edit/export
+PASS stress 10 tabs
+PASS stress 15,000 rows
+PASS stress 1,000 formulas
+Stress import desktop Node ms: 1062
+Stress edit + export desktop Node ms: 60
+PASS stress formula after export
+25 assertions passed
+=== tests/clipboard-test.mjs
+PASS rectangular bounds
+PASS whole column selection
+PASS whole row selection
+PASS Excel CRLF range
+PASS quoted tabs, newlines and quotes
+PASS single column preserves trailing empty rows
+PASS two-column copy preserves full extent
+PASS paste two columns
+PASS column value transferred
+PASS formula pasted as displayed value
+PASS values only, no formula injection
+PASS literal formula-looking clipboard text
+PASS formula-looking text not executed
+PASS identifier kept
+PASS trailing blank kept
+PASS out-of-bounds paste no partial writes
+PASS oversized paste rejected
+PASS malformed TSV rejected
+PASS column paste XLSX roundtrip
+PASS multi-thousand-cell batch paste
+PASS stress copied data
+21 clipboard assertions passed
+=== tests/negative-test.mjs
+PASS unqualified part blocks export
+PASS external relationship blocked without resolution
+PASS DTD/entity rejected
+PASS corrupt archive rejected
+PASS malformed archive and traversal name rejected
+=== tests/compat-test.mjs
+PASS safe copy cleanup, original parts preserved, inert hyperlink, protected merge/validation ranges, atomic rejection, edit/export/reimport and dependency refusal.
+=== tests/format-test.mjs
+PASS date serials, date systems, elapsed time, money, percent, plain text, custom format lookup, specific compatibility diagnostic and export safeguard.
+=== tests/export-ui-test.mjs
+PASS filename validation, default name, file-only Web Share payload, download naming, invalid-name rejection and share-cancel feedback (mocked APIs).
+=== tests/grid-view-test.mjs
+PASS large-axis viewport, hidden rows, scroll/jump arithmetic, imported dimensions and header styles.
+=== tests/structure-test.mjs
+PASS expansion, range clear, blank insert, copied values/styles/formulas, cut/move, row insert, deletion, refusal, formula totals and zoom geometry.
+PASS mixed absolute/relative references copied to the left of source.
+=== tests/p28-test.mjs
+PASS edit/clear undo and redo, styled dates, formula translation, cross-tab copy, checkpoint style restoration, row copy/move, structural undo/redo, redo invalidation.
+PASS out-of-grid formula translation atomic refusal and bounded history.
+=== tests/p28-navigation-test.mjs
+PASS mocked address Return prevention and stray newline rejection, normal typing allowed.
+=== tests/p29-test.mjs
+PASS alignment, format retention, multi-column/row resize, formula-preserving cut/paste, range/dependency refusal, cross-tab plain move, checkpoint restoration.
+=== tests/p210-test.mjs
+PASS P2.10 font style, column default number format and future entry, date display, typed values-only paste, dimension copy/move, row default, Blank Arial, and undo snapshot.
+=== tests/p210-ui-test.mjs
+PASS mocked row tap vs swipe, exact DOM controls, direct internal Paste values vs external fallback, full-view format strip.
+=== tests/cache-test.mjs
+PASS install, offline cache hit, missing asset offline failure, online repair, incomplete-cache report, wrong-release rejection and private URL exclusion.
+PASS independent openpyxl synthetic validation: formula strings, caches, text identifier, style IDs, dimensions, dates, untouched values.
+PASS independent P2.10 XLSX values, fonts, dimensions, number formats, formula and cache

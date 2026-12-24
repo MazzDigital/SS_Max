@@ -1,0 +1,14 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const src=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8'),css=fs.readFileSync(new URL('../style.css',import.meta.url),'utf8'),html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+for(const id of [...src.matchAll(/\$\('([^']+)'\)/g)].map(m=>m[1]))assert.ok(html.includes('id="'+id+'"'),'Missing '+id);
+let handlers={},calls=[],row={dataset:{row:'12'}},target={closest(sel){return sel==='.vrow'?row:null}};
+let ctx=vm.createContext({grid:{addEventListener(k,f){handlers[k]=f}},rowPress:null,headerSelect(...a){calls.push(a)}});
+vm.runInContext(src.slice(src.indexOf("grid.addEventListener('pointerdown'"),src.indexOf("if(typeof ResizeObserver")),ctx);
+handlers.pointerdown({target,pointerId:1,clientX:20,clientY:50,shiftKey:true});handlers.pointerup({pointerId:1,clientX:21,clientY:50,preventDefault(){},stopPropagation(){}});
+assert.deepEqual(calls,[['rows',12,true]]);
+handlers.pointerdown({target,pointerId:1,clientX:20,clientY:50});handlers.pointerup({pointerId:1,clientX:20,clientY:100});assert.equal(calls.length,1);
+let controls={},book={},notice='',panel=0,paste=0;ctx=vm.createContext({$:id=>controls[id]??=( {} ),book,valueClip:{book,data:{cells:[1]}},cutClip:null,draft:false,structuralBusy:false,selectionBounds:()=>({r1:1,c1:1}),currentCheckpoint:()=>({}),pasteCapturedValues(){paste++;return 1},tab:0,limitR:()=>100,limitC:()=>100,recordChange(){},closeClip(){},render(){},focusGrid(){},clipboardNote(s){notice=s},showClip(){panel++},copySelection(){}});
+vm.runInContext(src.slice(src.indexOf("$('copy').onclick=copySelection"),src.indexOf("$('clipClose').onclick")),ctx);
+controls.paste.onclick();assert.equal(paste,1);assert.equal(panel,0);assert.match(notice,/calculated values/);ctx.valueClip=null;controls.paste.onclick();assert.equal(panel,1);
+assert.match(css,/\.full-worksheet \.format-strip\{display:none\}/);
+console.log('PASS mocked row tap vs swipe, exact DOM controls, direct internal Paste values vs external fallback, full-view format strip.');

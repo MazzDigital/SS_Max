@@ -107,3 +107,47 @@ aside{display:none}
 .vrow .resize-handle.row{max-width:42%}
 
 .gridwrap.formula-picking .vcell{touch-action:none;cursor:crosshair}
+
+/* v1.0 RC1 — compact, readable controls; the grid size and zoom remain unchanged. */
+header{padding:4px max(6px,env(safe-area-inset-right)) 4px max(6px,env(safe-area-inset-left));gap:5px}
+.brand{gap:5px}.brand img{width:29px;height:29px}
+.brand h1{display:inline-block;font-size:17px;letter-spacing:-.35px;margin-right:5px;vertical-align:baseline}
+.brand span,.full-worksheet .brand span{display:inline;font-size:10px;white-space:nowrap}
+.brand #book{font-size:12px;line-height:1.2;margin-top:1px}
+.actions{gap:4px}
+button,.actions button{min-height:29px;padding:4px 7px;font-size:12px;line-height:1.15}
+.actions #save{min-height:32px;font-weight:700;padding-inline:10px}
+.formula{padding:3px 5px;gap:4px}
+.formula #address{width:76px}
+.formula input:not([type=file]){font-size:16px;min-height:30px;padding:3px 5px}
+.formula #entry{min-width:100px}
+.formula button{min-height:29px;padding:4px 7px;font-size:12px}
+.clipboardbar,.format-strip{padding:3px 5px;gap:4px}
+.clipboardbar button,.format-strip button,.structure-panel button{min-height:27px;padding:4px 6px;font-size:12px}
+.format-tools{gap:3px;padding-left:4px}
+.format-strip label{font-size:11px}
+.format-strip select,.format-strip input{min-height:28px;font-size:12px}
+#fontSize,#decimals{width:57px}
+.structure-panel,.clip-panel{gap:4px;padding:4px 6px}
+.bottom{padding:2px 5px;gap:4px}.tabs,.pager{gap:3px}
+.tabs button,.pager button{min-height:28px;padding:3px 6px;font-size:12px}
+.pager button{min-width:30px}
+.status-footer{padding:2px 5px;gap:3px 8px;min-height:28px}
+.status-footer #warningToggle{min-height:26px;font-size:12px;padding:3px 7px}
+#warningToggle[data-severity="none"]{background:#fff;color:#253d59;border-color:#b9c8d4}
+#warningToggle[data-severity="warning"]{background:#fff0c5;color:#6b4205;border-color:#b98115}
+#warningToggle[data-severity="critical"]{background:#fce0dc;color:#8a241b;border-color:#b44338;font-weight:700}
+#warningToggle[aria-expanded="true"]{box-shadow:inset 0 0 0 1px currentColor}
+.warning[data-severity="critical"]{background:#fff0ee;border-color:#d78e87;color:#862c25}
+.warning[data-severity="none"]{background:#f6f8fa;border-color:var(--line);color:#526b7c}
+/* iPad with a trackpad still has a coarse touch pointer. Give controls additional
+   hit area rather than applying the most compact mouse-only dimensions. */
+@media(any-pointer:coarse){
+ .actions button{min-height:32px}
+ .actions #save,.formula button{min-height:34px}
+ .clipboardbar button,.format-strip button,.structure-panel button,.tabs button,.pager button{min-height:30px}
+ .pager button{min-width:32px}
+ .status-footer #warningToggle{min-height:30px}
+ .format-strip select,.format-strip input{min-height:30px}
+}
+@media(max-width:700px){.brand{max-width:100%}.formula label{display:none}.actions{gap:4px}}

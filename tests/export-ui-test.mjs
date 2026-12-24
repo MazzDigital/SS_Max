@@ -7,7 +7,7 @@ const exportCode=source.slice(source.indexOf("const MIME="),source.indexOf('func
 const elements=new Map();
 function $(id){if(!elements.has(id))elements.set(id,{hidden:true,value:'',textContent:'',disabled:false,setAttribute(){},scrollIntoView(){},focus(){}});return elements.get(id)}
 let payload,download,shareError,n=0;
-const context=vm.createContext({$,Blob,File,Date,book:{blocked:false},draft:false,apply:()=>true,name:'Sample.xlsx',exportBook:()=>new Uint8Array([80,75,3,4]),changed:()=>n++,message:()=>{},lastExport:null,navigator:{canShare:({files})=>files.length===1,share:async x=>{if(shareError)throw shareError;payload=x}},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({click(){download=this.download},remove(){}})},setTimeout(){}});
+const context=vm.createContext({$,Blob,File,Date,book:{blocked:false},draft:false,apply:()=>true,name:'Sample.xlsx',exportBook:()=>new Uint8Array([80,75,3,4]),changed:()=>n++,message:()=>{},clearMessage:()=>{},lastExport:null,navigator:{canShare:({files})=>files.length===1,share:async x=>{if(shareError)throw shareError;payload=x}},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},document:{body:{append(){}},createElement:()=>({click(){download=this.download},remove(){}})},setTimeout(){}});
 vm.runInContext(exportCode,context);
 const filename=v=>vm.runInContext('exportFilename('+JSON.stringify(v)+')',context);
 assert.equal(filename('Trip ledger'),'Trip ledger.xlsx');

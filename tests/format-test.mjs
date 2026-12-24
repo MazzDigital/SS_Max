@@ -25,7 +25,7 @@ const styles=td.decode(zip.get('xl/styles.xml'));assert.ok(styles.includes('cell
 const ws=td.decode(zip.get('xl/worksheets/sheet1.xml'));
 zip.set('xl/worksheets/sheet1.xml',te.encode(ws.replace('</worksheet>','<mergeCells count="1"><mergeCell ref="G1:H1"/></mergeCells></worksheet>')));
 const blocked=await openBook(zipStored(zip));
-assert.equal(blocked.blocked,true);
-assert.ok(blocked.warnings.some(x=>x.includes('Sheet 1: Merged cells')));
-assert.throws(()=>exportBook(blocked),/blocked/i);
+assert.equal(blocked.blocked,false);
+assert.ok(blocked.notices.some(x=>x.includes('Sheet 1: Merged regions')));
+assert.throws(()=>edit(blocked,0,'G1',42,false),/locked/i);assert.doesNotThrow(()=>exportBook(blocked));
 console.log('PASS date serials, date systems, elapsed time, money, percent, plain text, custom format lookup, specific compatibility diagnostic and export safeguard.');

@@ -1,0 +1,1 @@
+PASS mocked address Return prevention and stray newline rejection, normal typing allowed.

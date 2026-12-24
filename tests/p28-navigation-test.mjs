@@ -1,0 +1,13 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+let source=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+let address={},proxy={value:'',addEventListener(k,fn){this[k]=fn}},moved=[],focus=0,inline=0;
+let ctx=vm.createContext({$:()=>address,proxy,book:{blocked:false},Date,coord:()=>[100,27],limitR:()=>15000,limitC:()=>256,select:(r,c)=>{moved.push([r,c]);return true},focusGrid:()=>focus++,lastCellTap:null,addressJumpUntil:0,clipboardWaiting:false,startInline:()=>inline++,pasteIncoming(){},clearMessage(){},clipboardNote(){},message(e){throw Error(e)}});
+vm.runInContext(source.slice(source.indexOf("$('address').onkeydown"),source.indexOf('const MIME=')),ctx);
+let prevented=0,stopped=0;address.onkeydown({key:'Enter',target:{value:'AA100'},preventDefault(){prevented++},stopPropagation(){stopped++}});
+assert.deepEqual(moved,[[100,27]]);assert.equal(focus,1);assert.equal(prevented,1);assert.equal(stopped,1);
+let a=source.indexOf("proxy.addEventListener('beforeinput'"),b=source.indexOf("$('pasteCells').onclick",a);
+vm.runInContext(source.slice(a,b),ctx);
+proxy.beforeinput({inputType:'insertLineBreak',data:'\n',preventDefault(){prevented++}});assert.equal(prevented,2);
+proxy.value='\n';proxy.input({inputType:'insertLineBreak'});assert.equal(inline,0);
+proxy.value='42';proxy.input({inputType:'insertText'});assert.equal(inline,1);
+console.log('PASS mocked address Return prevention and stray newline rejection, normal typing allowed.');

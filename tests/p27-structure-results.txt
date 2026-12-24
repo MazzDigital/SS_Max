@@ -1,0 +1,2 @@
+PASS expansion, range clear, blank insert, copied values/styles/formulas, cut/move, row insert, deletion, refusal, formula totals and zoom geometry.
+PASS mixed absolute/relative references copied to the left of source.

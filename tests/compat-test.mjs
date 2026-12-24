@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+vm.runInThisContext(fs.readFileSync(new URL('../vendor/sax.js',import.meta.url),'utf8'));
+const {openBook,unzip,zipStored,prepareEditableCopy,edit,editMany,exportBook}=await import('../engine.js');
+const te=new TextEncoder(),td=new TextDecoder(),source=fs.readFileSync(new URL('../fixtures/Sample.xlsx',import.meta.url));
+const m=await unzip(source);
+function editXml(path,f){m.set(path,te.encode(f(td.decode(m.get(path)))))}
+const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+editXml('xl/workbook.xml',s=>s.replace('</sheets>','</sheets><externalReferences><externalReference xmlns:r="'+rel.slice(0,-1)+'" r:id="rId999"/></externalReferences><definedNames><definedName name="UnusedLink">[1]Tab!$A$1</definedName><definedName name="UnusedBroken">#REF!</definedName></definedNames>'));
+editXml('xl/_rels/workbook.xml.rels',s=>s.replace('</Relationships>','<Relationship Id="rId999" Type="'+rel+'externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>'));
+editXml('[Content_Types].xml',s=>s.replace('</Types>','<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>'));
+m.set('xl/externalLinks/externalLink1.xml',te.encode('<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'));
+m.set('xl/externalLinks/_rels/externalLink1.xml.rels',te.encode('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'externalLinkPath" Target="file:///unused.xlsx" TargetMode="External"/></Relationships>'));
+editXml('xl/worksheets/sheet1.xml',s=>s.replace('<pageMargins','<mergeCells count="1"><mergeCell ref="G1:H1"/></mergeCells><dataValidations count="1"><dataValidation type="list" sqref="G2:G5"><formula1>"One,Two"</formula1></dataValidation></dataValidations><hyperlinks><hyperlink ref="H2" xmlns:r="'+rel.slice(0,-1)+'" r:id="rId1"/></hyperlinks><pageMargins'));
+const path='xl/worksheets/_rels/sheet1.xml.rels';m.set(path,te.encode('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'hyperlink" Target="https://example.invalid" TargetMode="External"/></Relationships>'));
+const original=zipStored(m);assert.equal((await openBook(original)).blocked,true);
+const cleaned=await prepareEditableCopy(original);assert.equal(cleaned.removedLinks,1);assert.equal(cleaned.removedNames,2);
+const cleanedEntries=await unzip(cleaned.bytes);assert.deepEqual(cleanedEntries.get('xl/worksheets/sheet1.xml'),m.get('xl/worksheets/sheet1.xml'));assert.deepEqual(cleanedEntries.get(path),m.get(path));
+let book=await openBook(cleaned.bytes);assert.equal(book.blocked,false);assert.equal(book.notices.length,4);
+for(const a of ['G1','H1','G2','G5','H2'])assert.throws(()=>edit(book,0,a,5,false),/locked/);
+assert.throws(()=>editMany(book,0,[{address:'C2',raw:123,formula:false},{address:'G2',raw:99,formula:false}]),/locked/);assert.equal(book.sheets[0].changed.size,0);
+edit(book,0,'C2',350,false);const round=await openBook(exportBook(book));assert.equal(round.blocked,false);assert.equal(round.sheets[0].calc.get('D4'),1650);assert.deepEqual(round.entries.get(path),m.get(path));assert.throws(()=>edit(round,0,'G2',5,false),/locked/);
+editXml('xl/worksheets/sheet1.xml',s=>s.replace('"One,Two"','UnusedBroken'));await assert.rejects(()=>prepareEditableCopy(zipStored(m)),/may use/);
+console.log('PASS safe copy cleanup, original parts preserved, inert hyperlink, protected merge/validation ranges, atomic rejection, edit/export/reimport and dependency refusal.');

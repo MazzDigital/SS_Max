@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {createRequire} from 'node:module';
+globalThis.sax=createRequire(import.meta.url)('../vendor/sax.js');
+const E=await import('../engine.js'),G=await import('../grid-view.js'),C=await import('../clipboard.js'),F=await import('../formats.js');
+const input=await fs.readFile(new URL('../fixtures/Sample.xlsx',import.meta.url)),b=await E.openBook(input);
+const grid=(b,i=0)=>G.sheetGeometry(b.sheets[i].root,15000,256),val=(b,a,i=0)=>b.sheets[i].calc.get(a),style=(b,r,c,i=0)=>E.styleIndex(b.sheets[i],r,c),format=(b,r,c,i=0)=>b.formatXfs[style(b,r,c,i)];
+// Visibility changes preserve both stored and computed data, including hidden referenced cells.
+let w=await E.resizeDimensions(b,0,'column',[{n:3,px:218}]);
+let h=await E.resizeDimensions(w.book,0,'row',[{n:2,px:52}]);
+E.edit(h.book,0,'C2',275); // force formula caches into the synthetic source before hiding
+let hideCol=await E.setAxisVisibility(h.book,0,'column',3,3,true);
+let hidden=await E.setAxisVisibility(hideCol.book,0,'row',2,3,true);
+assert.equal(grid(hidden.book).cols.sizes[3],0);assert.equal(grid(hidden.book).rows.sizes[2],0);assert.equal(val(hidden.book,'C2'),275);assert.equal(val(hidden.book,'D4'),1725);
+assert.equal(G.visibleIndex(grid(hidden.book).rows,2,1),4);assert.equal(G.visibleIndex(grid(hidden.book).cols,3,-1),2);
+let uncol=await E.setAxisVisibility(hidden.book,0,'column',2,4,false);
+let un=await E.setAxisVisibility(uncol.book,0,'row',1,1,false,true);
+assert.equal(grid(un.book).cols.sizes[3],218);assert.equal(grid(un.book).rows.sizes[2],52);assert.equal(val(un.book,'D4'),1725);
+await assert.rejects(()=>E.setAxisVisibility(b,0,'column',1,256,true),/remain visible/);
+let restored=await E.restoreCheckpoint(E.checkpoint(hidden.book,hidden.bytes,{tab:0,r:2,c:3,mode:'cells',anchor:[2,3]}));assert.equal(grid(restored).rows.sizes[2],0);
+let f=await E.formatCells(un.book,0,{r1:5,r2:5,c1:8,c2:8},{size:36,font:'Arial'});assert.ok(grid(f.book).rows.sizes[5]>=36*4/3+4);let oldH=grid(f.book).rows.sizes[5];
+let small=await E.formatCells(f.book,0,{r1:5,r2:5,c1:8,c2:8},{size:11});assert.equal(grid(small.book).rows.sizes[5],oldH);
+let rect={r1:1,r2:40,c1:8,c2:8};let num=await E.formatCells(small.book,0,rect,{kind:'Number',decimals:2},'columns');E.edit(num.book,0,'H3',123.9);E.edit(num.book,0,'H4','=H3+1');
+let wide=await E.resizeDimensions(num.book,0,'column',[{n:8,px:213}]);let rich=C.captureCells(wide.book,0,rect),dim=E.captureDimensions(wide.book,0,rect,'columns');let detached=await E.openBook(E.exportBook(wide.book));C.pasteCells(detached,0,1,11,rich,15000,256);let copied=await E.applyDimensions(detached,0,1,11,dim);
+assert.equal(grid(copied.book).cols.sizes[11],213);assert.equal(format(copied.book,3,11),'#,##0.00');assert.equal(F.displayValue(val(copied.book,'K3'),format(copied.book,3,11)),'123.90');assert.equal(copied.book.sheets[0].cells.get('K4').raw,'=K3+1');
+assert.equal(format(copied.book,500,11),'#,##0.00');
+let moved=await E.moveCells(copied.book,0,{...rect,c1:11,c2:11},0,1,12,E.captureDimensions(copied.book,0,{...rect,c1:11,c2:11},'columns'));
+assert.equal(grid(moved.book).cols.sizes[12],213);assert.equal(val(moved.book,'L3'),123.9);assert.equal(format(moved.book,3,12),'#,##0.00');assert.equal(val(moved.book,'K3'),null);assert.equal(moved.book.sheets[0].cells.get('L4').raw,'=L3+1');
+assert.equal(val(moved.book,'L4'),124.9);
+let ref=C.referenceText('=SUM(',')',[20,3],[3,3]);assert.deepEqual(ref,{text:'=SUM(C3:C20)',caret:11});assert.equal(E.formulaEval(ref.text,()=>1),18);
+assert.deepEqual(C.referenceText('=A1+','',[2,2],[2,2]),{text:'=A1+B2',caret:6});assert.equal(C.referenceSlot('=SUM(',5),true);assert.equal(C.referenceSlot('=A1',3),false);
+await fs.writeFile(new URL('../fixtures/p211-roundtrip.xlsx',import.meta.url),moved.bytes);
+await fs.writeFile(new URL('../fixtures/p211-hidden-roundtrip.xlsx',import.meta.url),hidden.bytes);
+console.log('PASS hidden data/calculations and visible navigation, unhide widths/heights, history, font auto-grow/no shrink, whole-column copy and cut exact decimal/formula/dimensions, interactive reference text.');

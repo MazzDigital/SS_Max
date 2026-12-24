@@ -1,0 +1,1 @@
+PASS alignment, format retention, multi-column/row resize, formula-preserving cut/paste, range/dependency refusal, cross-tab plain move, checkpoint restoration.

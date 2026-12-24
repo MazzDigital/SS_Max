@@ -1,17 +1,17 @@
-// P2.12 -- verified, release-specific static app cache. No workbook access.
-const CACHE='ssmax-phase2-v12';
+// v1.0 RC1 -- verified, release-specific static app cache. No workbook access.
+const CACHE='ssmax-v1-rc1';
 const HASHES={
- "./": "5147cb1f058ab9172b2c0f27bc0a413cb47c08e8bc5026893428d216a28fbafc",
- "index.html": "5147cb1f058ab9172b2c0f27bc0a413cb47c08e8bc5026893428d216a28fbafc",
- "style.css": "73e070dc199e39af7ff139a01e8f6983d1a916ffaa969cd1d7c4398a231c8bb4",
- "boot.js": "6fa315ffbf49ce555d442b3aee250f56a8cc635df435c7c74e082fbe289d85b3",
- "app.js": "8cb455e4c38d991c4ed3a69d375a6b3899ab649e761a1e61ef18bc40a2e4f572",
+ "./": "d27c821006f7a8a8a4100aec68376d94c43e1cd1b4ebdfd5641b6f5b99621871",
+ "index.html": "d27c821006f7a8a8a4100aec68376d94c43e1cd1b4ebdfd5641b6f5b99621871",
+ "style.css": "3e107b2718ab64cfcc378a31dc7d1e61b6e195647ce13cc5f5f8538a8d822a41",
+ "boot.js": "190ceda4c52b605d2aa99ac59c9ff62086977f20ad66406124870fc733852a8a",
+ "app.js": "ece267ebb4110f23dc22216b103daeda2e802612df609cb79f98fff04156a1f4",
  "engine.js": "a879b9c2b8315f07c76539db55993e7d9b48b07ef339affebf929e6089b1a1fb",
  "clipboard.js": "687ed7d95bcc014377e59e252e7ec84090fd4a7b08a8b159af9959d8af27ea63",
  "formats.js": "4b25c3360c6b88fb68317d9f76f94297b7c04f47c841fb5aa6cc0912af5b1718",
  "grid-view.js": "aa2739b1c68c86855b19f66b5f26d33d4b486983457abfba2abf82ab21b89a70",
  "vendor/sax.js": "1cdc1270d987cb0f6ee66dd8efb01c50511aa14d17b6163bbbffb21df8cf1c06",
- "manifest.webmanifest": "72b4c8dec0b47f2f278180be0dabb72bd1c8f84cc2e738ac41b5b4ea287340d8",
+ "manifest.webmanifest": "2c02761c5964266cc6f19d865d319f505fec657beee0b51c8f1522e07a84e164",
  "icon.png": "fe3c0cee3483c2debde8c04506c44775e0a89c83e42800a672601bc8f543c69c",
  "fixtures/Sample.xlsx": "a95615b277c6b4b00f51334114fd65c4627ec2f58e4a256fd1fc6d4fc4b7ae4e",
  "fixtures/Blank.xlsx": "631535b278b92078abe09bcf5495d415face8cc7681be471671a3f5f16567a18"
@@ -56,6 +56,6 @@ self.addEventListener('fetch',event=>{
  event.respondWith(ensure(url).catch(()=>new Response('SS_Max application files unavailable. Connect to Wi-Fi, close and reopen the app. Do not clear website data.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})));
 });
 self.addEventListener('message',event=>{
- if(event.data?.type!=='CHECK_OFFLINE_P212'||!event.ports?.[0])return;
+ if(event.data?.type!=='CHECK_OFFLINE_RC1'||!event.ports?.[0])return;
  event.waitUntil(checkAll().then(r=>event.ports[0].postMessage(r)).catch(()=>event.ports[0].postMessage({complete:false,count:0,total:URLS.size})));
 });

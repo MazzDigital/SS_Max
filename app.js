@@ -10,8 +10,33 @@ function db(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{let req=ind
 async function writeSnapshot(snapshot){let d=await db();return new Promise((resolve,reject)=>{let t=d.transaction('work','readwrite');t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||Error('Save aborted'));t.objectStore('work').put(snapshot,'active')})}
 async function readSnapshot(){let d=await db();return new Promise((resolve,reject)=>{let req=d.transaction('work','readonly').objectStore('work').get('active');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 function note(s){$('saveStatus').textContent=s}
-function message(s){$('warning').hidden=!s;$('warning').textContent=s||'';$('warningToggle').hidden=!s;$('warningToggle').textContent='Hide messages';$('warningToggle').setAttribute('aria-expanded',String(!!s))}
-$('warningToggle').onclick=()=>{let w=$('warning');w.hidden=!w.hidden;$('warningToggle').textContent=w.hidden?'Show messages':'Hide messages';$('warningToggle').setAttribute('aria-expanded',String(!w.hidden));schedulePaint()};
+// Keep compatibility notes separate from action errors so a failed edit never
+// erases a workbook's compatibility information. Reviewed warnings remain available.
+let workbookMessage=null;const actionMessages=new Map();
+function updateMessages(open=null){
+ const w=$('warning'),button=$('warningToggle'),items=[workbookMessage,...actionMessages.values()].filter(Boolean);
+ const critical=items.some(x=>x.severity==='critical'),unread=items.some(x=>x.unread);
+ if(open!==null)w.hidden=!open;else if(!items.length)w.hidden=true;
+ if(!w.hidden)items.forEach(x=>x.unread=false);
+ const severity=critical?'critical':unread&&items.length?'warning':'none';
+ w.textContent=items.length?items.map(x=>x.text).join('\n\n'):'No messages.';
+ button.dataset.severity=severity;w.dataset.severity=critical?'critical':items.length?'warning':'none';
+ button.textContent=(w.hidden?'Messages':'Hide messages')+(severity==='critical'?' · Error':severity==='warning'?' · Review':'');
+ button.setAttribute('aria-expanded',String(!w.hidden));button.setAttribute('aria-label',button.textContent);
+ schedulePaint();
+}
+function setWorkbookMessage(text,severity='warning'){
+ workbookMessage=text?{text,severity,unread:true}:null;for(const key of actionMessages.keys())if(key!=='offline')actionMessages.delete(key);
+ updateMessages(severity==='critical'&&!!text);
+}
+function message(text,severity='warning',key='action'){
+ if(!text){clearMessage(key);return}
+ actionMessages.set(key,{text,severity,unread:true});
+ // Critical failures open immediately; ordinary warnings start collapsed.
+ updateMessages(severity==='critical'?true:null);
+}
+function clearMessage(key){if(actionMessages.delete(key))updateMessages()}
+$('warningToggle').onclick=()=>updateMessages($('warning').hidden);
 const sheet=()=>book?.sheets[tab],address=()=>colName(c)+r,rawText=x=>x===null||x===undefined?'':String(x),limitR=()=>rowLimit(sheet()),limitC=()=>colLimit(sheet());
 const selectionBounds=()=>bounds(r,c,anchor,mode,limitR(),limitC());
 function selected(rr,cc){let b=selectionBounds();return rr>=b.r1&&rr<=b.r2&&cc>=b.c1&&cc<=b.c2}
@@ -19,7 +44,7 @@ function stableScroll(fn){let top=grid.scrollTop,left=grid.scrollLeft,x=window.s
 function safeFocus(target){if(!target||target.disabled)return;stableScroll(()=>{if(needsRefocus&&document.activeElement===target)target.blur();needsRefocus=false;try{target.focus({preventScroll:true})}catch{target.focus()}})}
 function positionProxy(){const g=grid.getBoundingClientRect();proxy.style.left=Math.max(0,g.left+5)+'px';proxy.style.top=Math.max(0,Math.min(window.innerHeight-20,g.top+5))+'px'}
 function focusGrid(){if(!book)return;try{proxy.value=clipboardText()}catch{proxy.value=''}positionProxy();safeFocus(proxy);stableScroll(()=>proxy.select());}
-function setEditing(active){$('cancel').disabled=$('editNext').disabled=!active||!book||book.blocked;}
+function setEditing(active){const show=active&&!!book&&!book.blocked&&!entry.disabled;for(const id of ['commit','cancel']){$(id).hidden=!show;$(id).disabled=!show}}
 function headerSelect(kind,n,extend){if(structuralBusy)return;lastCellTap=null;if(draft&&!apply())return;let oldMode=mode;mode=kind;if(kind==='columns'){r=1;c=n;if(!extend||oldMode!==kind)anchor=[1,n]}else if(kind==='rows'){r=n;c=1;if(!extend||oldMode!==kind)anchor=[n,1]}else{r=c=1;anchor=[1,1]}render();focusGrid()}
 function clipboardNote(text){$('clipboardStatus').textContent=text;}
 
@@ -125,12 +150,12 @@ function render(preserveViewport=false){
  $('book').textContent=name;$('book').title=name;$('meta').textContent=book.sheets.length+' worksheet'+(book.sheets.length===1?'':'s')+' · '+s.name+' · '+s.maxR.toLocaleString()+' × '+s.maxC+' extent';
  $('address').value=address();entry.value=cellEditText(book,tab,r,c);draft=false;setEditing(false);$('copy').disabled=false;$('paste').disabled=book.blocked;
  let b=selectionBounds();updateStructureButtons();$('selectionStatus').textContent=mode==='columns'?colName(b.c1)+':'+colName(b.c2)+' · rows 1–'+b.r2:mode==='rows'?b.r1+':'+b.r2:mode==='all'?'Entire prototype extent':b.r1===b.r2&&b.c1===b.c2?address():colName(b.c1)+b.r1+':'+colName(b.c2)+b.r2;
- entry.disabled=$('apply').disabled=$('editCell').disabled=book.blocked||restrictedCell(s,r,c);$('save').disabled=$('export').disabled=book.blocked;
+ entry.disabled=book.blocked||restrictedCell(s,r,c);$('save').disabled=$('export').disabled=book.blocked;
  $('tabs').replaceChildren(...book.sheets.map((sh,i)=>{let b=document.createElement('button');b.textContent=sh.name;b.classList.toggle('active',tab===i);b.onclick=()=>{if(structuralBusy||draft&&!apply())return;lastCellTap=null;tab=i;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';render();focusGrid()};return b}));
  if(preserveViewport){ensureGrid();positionProxy()}else revealCell();paintViewport();
 }
 function restoreSaveNote(){note(dirty?'Unsaved local changes':lastSaved?'Saved locally · '+new Date(lastSaved).toLocaleTimeString():'Not saved')}
-function cancelDraft(){draft=false;render();restoreSaveNote();focusGrid()}
+function cancelDraft(){clearMessage('edit');draft=false;render();restoreSaveNote();focusGrid()}
 function moveAfter(key,shift){select(r+(key==='Enter'?(shift?-1:1):0),c+(key==='Tab'?(shift?-1:1):0))}
 function startInline(initial=null){
  if(structuralBusy||!book||book.blocked||restrictedCell(sheet(),r,c))return;
@@ -147,7 +172,7 @@ function startInline(initial=null){
 }
 function select(rr,cc,extend=false){if(structuralBusy)return false;if(draft&&!apply()){(inline||entry).focus();return false;}ensureGrid();r=visibleIndex(geometry.rows,rr,rr<r?-1:1);c=visibleIndex(geometry.cols,cc,cc<c?-1:1);mode='cells';if(!extend)anchor=[r,c];render();return true}
 function save(){if(structuralBusy||!book||book.blocked)return Promise.resolve(false);clearTimeout(saveTimer);let e=epoch,snapshot={original,name,patches:book.sheets.map(s=>[...s.changed]),savedAt:Date.now(),exportedAt:lastExport};note(draft?'Uncommitted cell edit; saving prior changes…':'Saving local copy…');
- let work=saveQueue.catch(()=>{}).then(()=>writeSnapshot(snapshot)).then(()=>{if(e===epoch){lastSaved=snapshot.savedAt;dirty=false;note(draft?'Uncommitted cell edit':'Saved locally · '+new Date(lastSaved).toLocaleTimeString())}return true}).catch(err=>{if(e===epoch){dirty=true;note('Save failed — edits retained');message('Local save failed: '+err.message)}return false});saveQueue=work;return work}
+ let work=saveQueue.catch(()=>{}).then(()=>writeSnapshot(snapshot)).then(()=>{if(e===epoch){lastSaved=snapshot.savedAt;dirty=false;clearMessage('save');note(draft?'Uncommitted cell edit':'Saved locally · '+new Date(lastSaved).toLocaleTimeString())}return true}).catch(err=>{if(e===epoch){dirty=true;note('Save failed — edits retained');message('Local save failed: '+err.message,'critical','save')}return false});saveQueue=work;return work}
 function currentCheckpoint(){return checkpoint(book,original,{tab,r,c,mode,anchor,top:grid.scrollTop,left:grid.scrollLeft})}
 function recordChange(before){cutClip=null;structureSource=null;const kept=history.record(before);changed();$('historyStatus').textContent=kept?'':'Undo unavailable for this change: history size limit.';return kept}
 async function changeHistory(redo=false){
@@ -161,27 +186,27 @@ async function changeHistory(redo=false){
  }catch(e){restoreSaveNote();clipboardNote('History change refused: '+e.message)}finally{structuralBusy=false;updateStructureButtons();if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}}
 }
 function changed(){dirty=true;epoch++;note('Unsaved local changes');clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}
-function apply(){if(structuralBusy||!book||book.blocked||restrictedCell(sheet(),r,c))return false;let value=entry.value;try{const before=currentCheckpoint();const parsed=formattedInput(book,tab,r,c,value);edit(book,tab,address(),parsed.raw,parsed.formula);recordChange(before);render();focusGrid();return true}catch(e){message(e.message);(inline||entry).focus();return false}}
+function apply(){if(structuralBusy||!book||book.blocked||restrictedCell(sheet(),r,c))return false;let value=entry.value;try{const before=currentCheckpoint();const parsed=formattedInput(book,tab,r,c,value);edit(book,tab,address(),parsed.raw,parsed.formula);clearMessage('edit');recordChange(before);render();focusGrid();return true}catch(e){message(e.message,'critical','edit');(inline||entry).focus();return false}}
 async function load(bytes,filename,restored=null){
  if(draft&&!restored&&!apply())return;
- if(structuralBusy)return;structureSource=null;if(book&&!restored&&!confirm('Replace the current prototype workspace? Export an independent copy first if you need to retain it.'))return;
+ if(structuralBusy)return;structureSource=null;if(book&&!restored&&!confirm('Replace the current workspace? Export an independent copy first if you need to retain it.'))return;
  if(dirty&&!restored){let ok=await save();if(!ok)return}
  clearTimeout(saveTimer);await saveQueue;let candidate=await openBook(bytes);book=candidate;layoutTab=-1;cutClip=null;history.clear();$('historyStatus').textContent='';richClip=null;valueClip=null;epoch++;original=bytes;name=filename;lastCellTap=null;tab=0;r=c=rowStart=colStart=1;anchor=[1,1];mode='cells';dirty=false;lastExport=null;lastSaved=null;
  if(restored){for(let i=0;i<restored.patches.length;i++)editMany(book,i,restored.patches[i].map(([address,x])=>({address,...x})),{restore:true});lastSaved=restored.savedAt;lastExport=restored.exportedAt}
- exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');$('prepareCopy').hidden=!candidate.blocked||!candidate.warnings.some(x=>/external workbook references|external defined names|broken defined names/i.test(x));message(candidate.blocked?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':candidate.notices?.length?'Compatibility notes:\n'+candidate.notices.join('\n'):'');
+ exportOpen(false);exportNotice('');closeClip();clipboardWaiting=false;clipboardNote('');$('prepareCopy').hidden=!candidate.blocked||!candidate.warnings.some(x=>/external workbook references|external defined names|broken defined names/i.test(x));setWorkbookMessage(candidate.blocked?'Read-only compatibility warning:\n'+candidate.warnings.join('\n')+'\nOriginal preserved. Editing/export disabled.':candidate.notices?.length?'Compatibility notes:\n'+candidate.notices.join('\n'):'',candidate.blocked?'critical':'warning');
  note(restored?'Restored local save · '+new Date(lastSaved).toLocaleTimeString():candidate.blocked?'Read-only, not saved':'Not saved');$('exportStatus').textContent=lastExport?'Last export · '+new Date(lastExport).toLocaleTimeString():'';render();if(!candidate.blocked&&!restored){changed();focusGrid()}
 }
 $('prepareCopy').onclick=async()=>{
  if(!book?.blocked||!original)return;
  if(!confirm('Create a separate local copy removing only unused external workbook links and broken names? Merged, validated and linked cells will remain protected. The original file is not changed.'))return;
  const source=original,filename=name.replace(/\.xlsx$/i,'')+'-SSMax-Copy.xlsx';
- try{let result=await prepareEditableCopy(source),candidate=await openBook(result.bytes);if(candidate.blocked){message('Copy not created: additional compatibility restrictions remain. Original unchanged.\n'+candidate.warnings.join('\n'));return}if(original!==source)return;await load(result.bytes,filename);if(name===filename)clipboardNote('Local copy prepared: '+result.removedLinks+' external link(s), '+result.removedNames+' obsolete name(s).');}
- catch(e){message('Copy not created: '+e.message+'\nOriginal unchanged.')}
+ try{let result=await prepareEditableCopy(source),candidate=await openBook(result.bytes);if(candidate.blocked){message('Copy not created: additional compatibility restrictions remain. Original unchanged.\n'+candidate.warnings.join('\n'),'critical','copy');return}if(original!==source)return;await load(result.bytes,filename);if(name===filename)clipboardNote('Local copy prepared: '+result.removedLinks+' external link(s), '+result.removedNames+' obsolete name(s).');}
+ catch(e){message('Copy not created: '+e.message+'\nOriginal unchanged.','critical','copy')}
 };
-async function loadFixture(file){try{let res=await fetch('fixtures/'+file);if(!res.ok)throw Error('Fixture unavailable');const bytes=await res.arrayBuffer();await load(file==='Blank.xlsx'?await newBlankWorkbook(bytes):bytes,file)}catch(e){message('Open failed: '+e.message)}}
-$('open').onclick=()=>$('file').click();$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>64*1024*1024)throw Error('File exceeds prototype limit');await load(await f.arrayBuffer(),f.name)}catch(err){message('Open failed: '+err.message)}finally{e.target.value=''}};
-$('sample').onclick=()=>loadFixture('Sample.xlsx');$('blank').onclick=()=>loadFixture('Blank.xlsx');$('save').onclick=()=>{if(!draft||apply())save()};$('apply').onclick=apply;
-$('editCell').onclick=()=>startInline();$('editNext').onclick=()=>finishEdit('Tab',false);$('cancel').onclick=cancelDraft;
+async function loadFixture(file){try{let res=await fetch('fixtures/'+file);if(!res.ok)throw Error('Fixture unavailable');const bytes=await res.arrayBuffer();await load(file==='Blank.xlsx'?await newBlankWorkbook(bytes):bytes,file)}catch(e){message('Open failed: '+e.message,'critical','open')}}
+$('open').onclick=()=>$('file').click();$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>64*1024*1024)throw Error('File exceeds prototype limit');await load(await f.arrayBuffer(),f.name)}catch(err){message('Open failed: '+err.message,'critical','open')}finally{e.target.value=''}};
+$('sample').onclick=()=>loadFixture('Sample.xlsx');$('blank').onclick=()=>loadFixture('Blank.xlsx');$('save').onclick=()=>{if(!draft||apply())save()};$('commit').onclick=()=>{if(draft)apply();else cancelDraft()};
+$('cancel').onclick=cancelDraft;
 entry.oninput=()=>{if(refPick){refPick=null;paintViewport()}if(inline)inline.value=entry.value;draft=true;grid.classList.toggle('formula-picking',entry.value.startsWith('='));setEditing(true);note('Uncommitted cell edit')};entry.onfocus=()=>{if(book&&!book.blocked&&!entry.disabled)setEditing(true)};entry.addEventListener('click',()=>{if(refPick){refPick=null;paintViewport()}safeFocus(entry)});$('address').addEventListener('click',()=>safeFocus($('address')));
 let restoreGridFocus=false;function resumed(){lastCellTap=null;clipboardWaiting=false;needsRefocus=true;const a=document.activeElement;if(a===proxy||a===entry||a===inline)a?.blur();schedulePaint();if(restoreGridFocus&&book&&!draft&&!inline){restoreGridFocus=false;requestAnimationFrame(()=>{if(!document.hidden)focusGrid()})}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden){restoreGridFocus=document.activeElement===proxy;richClip=null;valueClip=null;cutClip=null;structureSource=null;updateStructureButtons()}else resumed()});window.addEventListener('pageshow',resumed);window.addEventListener('focus',()=>{lastCellTap=null;needsRefocus=true});
@@ -197,7 +222,7 @@ document.addEventListener('keydown',editKey,true);
 // Some hardware/browser combinations deliver Tab only on keyup. Do not handle
 // keyup after keydown committed the edit (the editor has been removed).
 document.addEventListener('keyup',e=>{if((e.key==='Enter'||e.code==='Enter')&&Date.now()<addressJumpUntil&&e.target===proxy){e.preventDefault();e.stopPropagation();addressJumpUntil=0;return}if((e.key==='Tab'||e.code==='Tab'||e.keyCode===9)&&(e.target===inline||e.target===entry))editKey(e)},true);
-$('address').onkeydown=e=>{if((e.key==='Enter'||e.code==='Enter')&&book){e.preventDefault();e.stopPropagation();addressJumpUntil=Date.now()+450;lastCellTap=null;try{let [rr,cc]=coord(e.target.value.trim().toUpperCase());if(rr>limitR()||cc>limitC())throw Error('Outside visible prototype extent');if(typeof geometry!=='undefined'&&geometry&&(!geometry.rows.sizes[rr]||!geometry.cols.sizes[cc]))throw Error('Cell is hidden. Unhide the row or column first.');if(select(rr,cc))focusGrid()}catch(err){message(err.message)}}};
+$('address').onkeydown=e=>{if((e.key==='Enter'||e.code==='Enter')&&book){e.preventDefault();e.stopPropagation();addressJumpUntil=Date.now()+450;lastCellTap=null;try{let [rr,cc]=coord(e.target.value.trim().toUpperCase());if(rr>limitR()||cc>limitC())throw Error('Outside visible prototype extent');if(typeof geometry!=='undefined'&&geometry&&(!geometry.rows.sizes[rr]||!geometry.cols.sizes[cc]))throw Error('Cell is hidden. Unhide the row or column first.');if(select(rr,cc)){clearMessage('address');focusGrid()}}catch(err){clipboardNote(err.message);message(err.message,'warning','address')}}};
 const MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 function defaultExportName(){return name.replace(/\.xlsx$/i,'').slice(0,120)+'-SSMax-test-'+new Date().toISOString().replace(/[:.]/g,'-')+'.xlsx'}
 function exportFilename(value){let base=value.trim().replace(/\.xlsx$/i,'').trim();if(!base||base==='.'||base==='..'||/[<>:"/\\|?*\u0000-\u001f\u007f]/.test(base)||base.endsWith('.')||base.length>175)throw Error('Enter a valid file name (no slashes, reserved characters or trailing dots).');return base+'.xlsx'}
@@ -209,11 +234,11 @@ function exportOpen(open){
  if(open){$('exportFilename').value=defaultExportName();$('exportHelp').textContent=exportInstructions;exportNotice('Choose how to export your workbook.');$('exportPanel').scrollIntoView({block:'nearest'})}
  else {$('exportHelp').textContent=exportInstructions}
 }
-function markExport(text){lastExport=Date.now();$('exportStatus').textContent=text+' · '+new Date(lastExport).toLocaleTimeString();changed();exportOpen(false);exportNotice(text);}
+function markExport(text){clearMessage('export');lastExport=Date.now();$('exportStatus').textContent=text+' · '+new Date(lastExport).toLocaleTimeString();changed();exportOpen(false);exportNotice(text);}
 $('export').onclick=()=>{let open=$('exportPanel').hidden;exportOpen(open);if(!open)exportNotice('Export closed; no new file created.')};
 $('exportClose').onclick=()=>{exportOpen(false);exportNotice('Export canceled; no new file created.');$('export').focus()};
-$('downloadFile').onclick=()=>{try{let {blob,filename}=exportPayload(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);markExport('Download initiated; check Downloads or Files.')}catch(e){$('exportHelp').textContent='Export failed: '+e.message;exportNotice('Export failed. No successful download confirmed.');message('Export failed: '+e.message)}};
-$('shareFile').onclick=async()=>{let share=$('shareFile'),download=$('downloadFile');try{let {blob,filename}=exportPayload(),file=new File([blob],filename,{type:MIME});if(!navigator.share||!navigator.canShare?.({files:[file]})){$('exportHelp').textContent='File sharing is unavailable here. Choose Download .xlsx, then locate the file in Downloads.';exportNotice('Sharing unavailable; download is available.');return}share.disabled=download.disabled=true;exportNotice('Opening system share sheet…');await navigator.share({files:[file]});markExport('Share returned; verify the named file in Files.')}catch(e){if(e.name==='AbortError'){$('exportHelp').textContent='Share canceled. Choose a destination or download instead.';exportNotice('Share canceled.')}else{$('exportHelp').textContent='Share unavailable: '+e.message+'. Try Download .xlsx.';exportNotice('Sharing failed; download remains available.')}}finally{share.disabled=download.disabled=false}};
+$('downloadFile').onclick=()=>{try{let {blob,filename}=exportPayload(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);markExport('Download initiated; check Downloads or Files.')}catch(e){$('exportHelp').textContent='Export failed: '+e.message;exportNotice('Export failed. No successful download confirmed.');message('Export failed: '+e.message,'critical','export')}};
+$('shareFile').onclick=async()=>{let share=$('shareFile'),download=$('downloadFile');try{let {blob,filename}=exportPayload(),file=new File([blob],filename,{type:MIME});if(!navigator.share||!navigator.canShare?.({files:[file]})){$('exportHelp').textContent='File sharing is unavailable here. Choose Download .xlsx, then locate the file in Downloads.';exportNotice('Sharing unavailable; download is available.');return}share.disabled=download.disabled=true;exportNotice('Opening system share sheet…');await navigator.share({files:[file]});markExport('Share returned; verify the named file in Files.')}catch(e){if(e.name==='AbortError'){$('exportHelp').textContent='Share canceled. Choose a destination or download instead.';exportNotice('Share canceled.')}else{$('exportHelp').textContent='Share unavailable: '+e.message+'. Try Download .xlsx.';exportNotice('Sharing failed; download remains available.');message('Sharing failed: '+e.message+'. Try Download .xlsx.','warning','export')}}finally{share.disabled=download.disabled=false}};
 function occupied(rr,cc){let a=sheet().cells.get(colName(cc)+rr);return a?.raw!==null&&a?.raw!==undefined&&a?.raw!==''}
 function jump(dr,dc){let inside=(rr,cc)=>rr>=1&&rr<=limitR()&&cc>=1&&cc<=limitC();let rr=r,cc=c,next=inside(rr+dr,cc+dc)&&occupied(rr+dr,cc+dc);if(occupied(rr,cc)&&next){while(inside(rr+dr,cc+dc)&&occupied(rr+dr,cc+dc)){rr+=dr;cc+=dc}}else{while(inside(rr+dr,cc+dc)){rr+=dr;cc+=dc;if(occupied(rr,cc))break}}return [rr,cc]}
 grid.addEventListener('keydown',e=>{
@@ -307,9 +332,9 @@ async function structure(kind){
   if(book!==prev||epoch!==oldEpoch||tab!==oldTab)throw Error('Workbook changed during operation; try again.');
   clearTimeout(saveTimer);await saveQueue;book=result.book;original=result.bytes;structureSource=null;richClip=null;valueClip=null;
   mode=axis==='column'?'columns':'rows';r=axis==='row'?result.destination:1;c=axis==='column'?result.destination:1;anchor=[r,c];
-  structuralBusy=false;recordChange(before);render();focusGrid();clipboardNote('Structural change completed. Save or export a new copy.');
+  structuralBusy=false;recordChange(before);render();focusGrid();clearMessage('structure');clipboardNote('Structural change completed. Save or export a new copy.');
   await save();
- }catch(e){restoreSaveNote();clipboardNote(e.message);message('Structural change refused: '+e.message)}finally{structuralBusy=false;updateStructureButtons();if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}}
+ }catch(e){restoreSaveNote();clipboardNote(e.message);message('Structural change refused: '+e.message,'warning','structure')}finally{structuralBusy=false;updateStructureButtons();if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}}
 }
 $('clearCells').onclick=clearSelected;
 $('structureMenu').onclick=()=>{$('structurePanel').hidden=!$('structurePanel').hidden;updateStructureButtons()};
@@ -398,12 +423,12 @@ $('alignLeft').onclick=()=>alignment('left');$('alignCenter').onclick=()=>alignm
 $('widthBtn').onclick=()=>openResize('column');$('heightBtn').onclick=()=>openResize('row');
 $('sizeApply').onclick=()=>{const px=Number($('sizeInput').value);if(!Number.isFinite(px)||px<+$('sizeInput').min||px>+$('sizeInput').max){clipboardNote('Enter a size within the displayed limits.');return}$('sizePanel').hidden=true;resizeSelected(resizeAxis,null,px)};
 $('sizeFit').onclick=()=>{$('sizePanel').hidden=true;resizeSelected(resizeAxis,null,0,true)};$('sizeClose').onclick=()=>{$('sizePanel').hidden=true;focusGrid()};
-$('fullMode').onclick=()=>{if(structuralBusy)return;if(draft&&!apply())return;const on=document.body.classList.toggle('full-worksheet');$('fullMode').textContent=on?'Standard view':'Full worksheet';$('fullMode').setAttribute('aria-pressed',String(on));if(on&&book&&!book.blocked&&!$('warning').hidden){$('warning').hidden=true;$('warningToggle').textContent='Show messages';$('warningToggle').setAttribute('aria-expanded','false')}$('structurePanel').hidden=true;$('sizePanel').hidden=true;closeClip();if(book){ensureGrid();paintViewport();focusGrid();requestAnimationFrame(paintViewport)}};
-async function init(){try{let snapshot=await readSnapshot();if(snapshot)await load(snapshot.original,snapshot.name,snapshot)}catch(e){message('Recovery unavailable: '+e.message)}
+$('fullMode').onclick=()=>{if(structuralBusy)return;if(draft&&!apply())return;const on=document.body.classList.toggle('full-worksheet');$('fullMode').textContent=on?'Standard view':'Full worksheet';$('fullMode').setAttribute('aria-pressed',String(on));if(on&&book&&!book.blocked&&!$('warning').hidden&&$('warningToggle').dataset.severity!=='critical')updateMessages(false);$('structurePanel').hidden=true;$('sizePanel').hidden=true;closeClip();if(book){ensureGrid();paintViewport();focusGrid();requestAnimationFrame(paintViewport)}};
+async function init(){try{let snapshot=await readSnapshot();if(snapshot)await load(snapshot.original,snapshot.name,snapshot)}catch(e){message('Recovery unavailable: '+e.message,'critical','recovery')}
  startCache();
 }
 async function startCache(){
- let status=$('offline');if(!('serviceWorker'in navigator)){status.textContent='Offline cache unavailable (HTTPS or localhost required)';return}
+ let status=$('offline');if(!('serviceWorker'in navigator)){status.textContent='Offline cache unavailable (HTTPS or localhost required)';message(status.textContent,'warning','offline');return}
  status.textContent='Checking offline files…';
  try{
   let reg=await navigator.serviceWorker.getRegistration();if(!reg||navigator.onLine!==false)try{reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'})}catch(e){if(!reg)throw e}
@@ -413,10 +438,10 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_P212'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_RC1'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
-  status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';
- }catch(e){status.textContent='Offline readiness not verified; reconnect and reopen';console.warn('Offline check:',e.message)}
+  status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';if(report?.complete)clearMessage('offline');else message(status.textContent,'warning','offline');
+ }catch(e){status.textContent='Offline readiness not verified; reconnect and reopen';message(status.textContent,'warning','offline');console.warn('Offline check:',e.message)}
 }
 export const ready=init();

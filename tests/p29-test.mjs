@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {createRequire} from 'node:module';
+globalThis.sax=createRequire(import.meta.url)('../vendor/sax.js');
+const E=await import('../engine.js'),G=await import('../grid-view.js');
+const bytes=await fs.readFile(new URL('../fixtures/Sample.xlsx',import.meta.url));
+let b=await E.openBook(bytes),base=bytes;
+const val=(b,a)=>b.sheets[0].calc.get(a),raw=(b,a)=>b.sheets[0].cells.get(a)?.raw;
+let a=await E.alignCells(b,0,{r1:2,r2:3,c1:3,c2:3},'center');
+let style=E.styleIndex(a.book.sheets[0],2,3);assert.equal(G.stylePalette(a.book.styleRoot,a.book.themeRoot)[style].textAlign,'center');assert.equal(a.book.formatXfs[style],b.formatXfs[E.styleIndex(b.sheets[0],2,3)]);assert.equal(val(a.book,'D4'),1725);assert.equal(val(b,'D4'),1725);
+let w=await E.resizeDimensions(a.book,0,'column',[{n:3,px:210},{n:4,px:140}]);let h=await E.resizeDimensions(w.book,0,'row',[{n:2,px:42}]);let g=G.sheetGeometry(h.book.sheets[0].root,15000,256);
+assert.equal(g.cols.sizes[3],210);assert.equal(g.cols.sizes[4],140);assert.equal(g.rows.sizes[2],42);assert.equal(val(h.book,'D4'),1725);
+let m=await E.moveCells(h.book,0,{r1:2,r2:3,c1:3,c2:3},0,2,5);assert.equal(val(m.book,'C2'),null);assert.equal(val(m.book,'E2'),275);assert.equal(raw(m.book,'D2'),'=B2-E2');assert.equal(raw(m.book,'C4'),'=SUM(E2:E3)');assert.equal(val(m.book,'D4'),1725);assert.equal(E.styleIndex(m.book.sheets[0],2,5),style);
+let u=await E.restoreCheckpoint(E.checkpoint(h.book,h.bytes,{tab:0,r:2,c:3,mode:'cells',anchor:[2,3]}));assert.equal(val(u,'C2'),275);assert.equal(val(u,'D4'),1725);
+let f=await E.moveCells(b,0,{r1:2,r2:3,c1:4,c2:4},0,2,5);assert.equal(raw(f.book,'E2'),'=B2-C2');assert.equal(raw(f.book,'D4'),'=SUM(E2:E3)');assert.equal(val(f.book,'D4'),1725);
+await assert.rejects(()=>E.moveCells(b,0,{r1:2,r2:2,c1:3,c2:3},0,2,5),/referenced range/);assert.equal(val(b,'C2'),275);
+await assert.rejects(()=>E.moveCells(b,0,{r1:2,r2:2,c1:4,c2:4},1,2,8),/across worksheets/);
+let other=await E.moveCells(b,0,{r1:1,r2:1,c1:1,c2:1},1,2,8);assert.equal(other.book.sheets[1].calc.get('H2'),'Category');assert.equal(val(other.book,'A1'),null);
+await fs.writeFile(new URL('../fixtures/p29-roundtrip.xlsx',import.meta.url),m.bytes);
+console.log('PASS alignment, format retention, multi-column/row resize, formula-preserving cut/paste, range/dependency refusal, cross-tab plain move, checkpoint restoration.');

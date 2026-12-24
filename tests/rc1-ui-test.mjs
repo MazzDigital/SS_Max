@@ -1,0 +1,46 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const src=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8'),html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8'),css=fs.readFileSync(new URL('../style.css',import.meta.url),'utf8');
+const controls={};const $=id=>controls[id]??={hidden:true,dataset:{},attributes:{},setAttribute(k,v){this.attributes[k]=v}};
+let paint=0;
+let ctx=vm.createContext({$,schedulePaint(){paint++}});
+vm.runInContext(src.slice(src.indexOf('let workbookMessage=null;'),src.indexOf('const sheet=')),ctx);
+const panel=$('warning'),button=$('warningToggle');
+ctx.setWorkbookMessage('Compatibility notes: validated cells preserved.');
+assert.equal(panel.hidden,true);assert.equal(button.dataset.severity,'warning');assert.match(button.textContent,/Review/);
+button.onclick();assert.equal(panel.hidden,false);assert.match(panel.textContent,/validated cells/);
+button.onclick();assert.equal(panel.hidden,true);assert.equal(button.dataset.severity,'none');assert.equal(button.attributes['aria-expanded'],'false');
+ctx.message('Enter a valid date.','critical','edit');assert.equal(panel.hidden,false);assert.equal(button.dataset.severity,'critical');assert.match(panel.textContent,/validated cells/);assert.match(panel.textContent,/valid date/);
+button.onclick();assert.equal(panel.hidden,true);assert.equal(button.dataset.severity,'critical');
+ctx.message('Local save failed','critical','save');assert.equal(panel.hidden,false);assert.match(panel.textContent,/Local save failed/);
+ctx.clearMessage('edit');assert.doesNotMatch(panel.textContent,/Enter a valid date/);assert.match(panel.textContent,/Local save failed/);
+ctx.clearMessage('save');assert.equal(button.dataset.severity,'none');assert.match(panel.textContent,/validated cells/);
+ctx.setWorkbookMessage('Read-only. Editing/export disabled.','critical');assert.equal(panel.hidden,false);assert.equal(button.dataset.severity,'critical');
+ctx.message('Address invalid','warning','address');assert.match(panel.textContent,/Read-only/);assert.equal(button.dataset.severity,'critical');
+ctx.setWorkbookMessage('');assert.equal(panel.hidden,true);assert.equal(button.dataset.severity,'none');
+button.onclick();assert.equal(panel.textContent,'No messages.');button.onclick();
+ctx.message('Offline files incomplete','warning','offline');ctx.setWorkbookMessage('');assert.equal(button.dataset.severity,'warning');assert.match(panel.textContent,/Offline files incomplete/);ctx.clearMessage('offline');assert.equal(button.dataset.severity,'none');
+ctx.book={blocked:false};ctx.entry={disabled:false};
+vm.runInContext(src.slice(src.indexOf('function setEditing('),src.indexOf('function headerSelect(')),ctx);
+ctx.setEditing(false);assert.equal($('commit').hidden,true);assert.equal($('cancel').hidden,true);
+ctx.setEditing(true);assert.equal($('commit').hidden,false);assert.equal($('cancel').disabled,false);
+ctx.entry.disabled=true;ctx.setEditing(true);assert.equal($('commit').hidden,true);
+ctx.entry.disabled=false;ctx.book.blocked=true;ctx.setEditing(true);assert.equal($('cancel').hidden,true);
+assert.ok(paint>0);
+for(const id of ['apply','editNext','editCell'])assert.ok(!html.includes('id="'+id+'"'),id);
+for(const id of ['commit','cancel','save','fullMode','warningToggle','sample'])assert.ok(html.includes('id="'+id+'"'),id);
+assert.match(html,/<button id="warningToggle" data-severity="none"/);
+assert.match(css,/@media\(any-pointer:coarse\)/);
+for(const value of ['warning','critical','none'])assert.ok(css.includes('#warningToggle[data-severity="'+value+'"]'));
+console.log('PASS RC1 message default collapsed, review/critical states, persistent compatibility notes, independent errors, clearing, touch fallback editing controls, compact touch/mouse styles.');
+// Verify keyboard-first editing code still commits and moves, and touch fallback
+// invokes the original apply/cancel path rather than simulating keyboard input.
+let moves=[],cancelled=0,commits=0;
+ctx.book={blocked:false};ctx.inline=null;ctx.document={activeElement:ctx.entry};ctx.referenceOperator=()=>false;ctx.formulaKeyPick=()=>false;ctx.finishEdit=(key,shift)=>moves.push([key,shift]);ctx.cancelDraft=()=>cancelled++;ctx.apply=()=>{commits++;return true};ctx.draft=true;ctx.save=()=>{};
+vm.runInContext(src.slice(src.indexOf('function editKey('),src.indexOf("document.addEventListener('keydown',editKey")),ctx);
+function key(k,extra={}){let event={target:ctx.entry,key:k,preventDefault(){this.prevented=true},stopPropagation(){},...extra};ctx.editKey(event);assert.ok(event.prevented)}
+key('Enter');key('Tab',{shiftKey:true});key('.',{metaKey:true});
+assert.deepEqual(moves,[['Enter',undefined],['Tab',true]]);assert.equal(cancelled,1);
+const start=src.indexOf("$('commit').onclick="),end=src.indexOf('entry.oninput=',start);
+vm.runInContext(src.slice(start,end),ctx);
+$('commit').onclick();assert.equal(commits,1);ctx.draft=false;$('commit').onclick();assert.equal(cancelled,2);$('cancel').onclick();assert.equal(cancelled,3);
+console.log('PASS Return/Tab and Cmd+period editing paths, touch Done and Cancel invoke original handlers.');

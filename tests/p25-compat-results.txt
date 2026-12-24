@@ -1,0 +1,1 @@
+PASS safe copy cleanup, original parts preserved, inert hyperlink, protected merge/validation ranges, atomic rejection, edit/export/reimport and dependency refusal.

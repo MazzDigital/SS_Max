@@ -1,0 +1,2 @@
+PASS edit/clear undo and redo, styled dates, formula translation, cross-tab copy, checkpoint style restoration, row copy/move, structural undo/redo, redo invalidation.
+PASS out-of-grid formula translation atomic refusal and bounded history.
