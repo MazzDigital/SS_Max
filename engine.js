@@ -235,8 +235,16 @@ export async function structuralEdit(book,index,op){
  if(!s||candidate.blocked)throw Error('Workbook cannot be structurally edited');
  // Preserve complex features: never shift their coordinates without support.
  if(s.restricted.length)throw Error('This worksheet contains merged, validated or linked ranges. Structural edits are not yet supported on it.');
- const allowed=new Set(['sheetPr','dimension','sheetViews','sheetFormatPr','cols','sheetData','pageMargins','pageSetup','printOptions','headerFooter']);
+ const allowed=new Set(['sheetPr','dimension','sheetViews','sheetFormatPr','cols','sheetData','pageMargins','pageSetup','printOptions','headerFooter','sortState']);
  for(const n of s.root.children)if(n.name&&!allowed.has(local(n)))throw Error('Structural edits not supported with '+local(n)+' on this worksheet.');
+ // Standalone Excel sortState describes previous sort criteria, not cell
+ // order or active filters. Structural changes may invalidate its ranges.
+ // Discard only ordinary standalone sort history on this detached candidate;
+ // preserve all unsupported features/extended sort metadata by refusing.
+ const sortStates=kids(s.root,'sortState');
+ if(sortStates.length>1||sortStates.some(n=>n.children.some(x=>x.name&&(local(x)!=='sortCondition'||x.children.some(y=>y.name)))))
+  throw Error('Extended sort metadata is not supported for structural edits. No changes made.');
+ if(sortStates.length)s.root.children=s.root.children.filter(n=>!sortStates.includes(n));
  const views=one(s.root,'sheetViews');
  if(kids(views,'sheetView').some(v=>one(v,'pane')))throw Error('Structural edits with frozen/split panes are not yet supported.');
  // Other sheets may carry validation references or named indirect dependencies.
@@ -300,7 +308,7 @@ export async function structuralEdit(book,index,op){
  // Force serialization even without formulas; preserve blank dimensions.
  if(!sh.changed.size)sh.changed.set('__structure__',{raw:null,formula:false});
  const bytes=exportBook(fresh),verified=await openBook(bytes);if(verified.blocked)throw Error('Structural verification failed.');
- return {bytes,book:verified,destination:p.dest};
+ return {bytes,book:verified,destination:p.dest,clearedSortState:sortStates.length>0};
 }
 
 // Relative references translate on copy, absolute references stay fixed.

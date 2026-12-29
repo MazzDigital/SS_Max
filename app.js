@@ -340,14 +340,15 @@ async function structure(kind){
  if(!book||book.blocked||structuralBusy||!['columns','rows'].includes(mode))return;
  let b=selectionBounds(),axis=mode==='columns'?'column':'row',at=axis==='column'?b.c1:b.r1,count=axis==='column'?b.c2-b.c1+1:b.r2-b.r1+1,source;
  if(kind==='source'){if(!structureSource||structureSource.book!==book||structureSource.tab!==tab||structureSource.mode!==mode||structureSource.epoch!==epoch){clipboardNote('Copy or cut the source again.');return}kind=structureSource.kind;count=structureSource.count;source=structureSource.first}
- if(!confirm((kind==='delete'?'Delete ':kind==='move'?'Move ':kind==='copy'?'Insert copied ':'Insert ')+count+' '+axis+'(s) '+(kind==='delete'?'starting at ':'before ')+(axis==='column'?colName(at):at)+'? The original XLSX file is unchanged.'))return;
+ const sortNote=sheet().root.children.some(n=>n.name?.split(':').at(-1)==='sortState')?' Previous Excel sort settings on this worksheet will be cleared if successful; the operation does not re-sort data.':'';
+ if(!confirm((kind==='delete'?'Delete ':kind==='move'?'Move ':kind==='copy'?'Insert copied ':'Insert ')+count+' '+axis+'(s) '+(kind==='delete'?'starting at ':'before ')+(axis==='column'?colName(at):at)+'? The original XLSX file is unchanged.'+sortNote))return;
  if(draft&&!apply())return;
  let before=currentCheckpoint(),prev=book,oldEpoch=epoch,oldTab=tab;structuralBusy=true;updateStructureButtons();note('Checking structural change…');
  try{let result=await structuralEdit(prev,oldTab,{axis,kind,at,count,source});
   if(book!==prev||epoch!==oldEpoch||tab!==oldTab)throw Error('Workbook changed during operation; try again.');
   clearTimeout(saveTimer);await saveQueue;book=result.book;original=result.bytes;structureSource=null;richClip=null;valueClip=null;
   mode=axis==='column'?'columns':'rows';r=axis==='row'?result.destination:1;c=axis==='column'?result.destination:1;anchor=[r,c];
-  structuralBusy=false;recordChange(before);render();focusGrid();clearMessage('structure');clipboardNote('Structural change completed. Save or export a new copy.');
+  structuralBusy=false;recordChange(before);render();focusGrid();clearMessage('structure');clipboardNote(result.clearedSortState?'Structural change completed; previous Excel sort settings cleared. Save or export a new copy.':'Structural change completed. Save or export a new copy.');
   await save();
  }catch(e){restoreSaveNote();clipboardNote(e.message);message('Structural change refused: '+e.message,'warning','structure')}finally{structuralBusy=false;updateStructureButtons();if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(save,500)}}
 }
@@ -465,7 +466,7 @@ async function startCache(){
   let report=await new Promise((resolve,reject)=>{
    const channel=new MessageChannel();const timer=setTimeout(()=>{channel.port1.close();reject(Error('Offline check timed out; reopen online'))},30000);
    channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data)};
-   active.postMessage({type:'CHECK_OFFLINE_RC3'},[channel.port2]);
+   active.postMessage({type:'CHECK_OFFLINE_RC3A'},[channel.port2]);
   });
   if(reg.waiting){status.textContent='Update ready; close and reopen all SS_Max windows online';return}
   status.textContent=report?.complete?'Offline files verified ('+report.count+'/'+report.total+')':'Offline files incomplete; reconnect and reopen ('+(report?.count??0)+'/'+(report?.total??'?')+')';if(report?.complete)clearMessage('offline');else message(status.textContent,'warning','offline');
